@@ -75,7 +75,7 @@ the tools have to give the same bytes, and the same mistakes in the same places.
 ## License
 
 Copyright 2026 Christian Trimble.
-No license is granted yet. All rights reserved.
+Licensed under the [Apache License, Version 2.0](LICENSE).
 
 The packages that the parts use have licenses of their own. The VS Code extension has some of them
 built in, and carries their notices in `THIRD-PARTY-NOTICES.txt`.

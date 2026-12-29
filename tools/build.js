@@ -27,7 +27,7 @@ writeFileSync('editor/THIRD-PARTY-NOTICES.txt', notices(packagesIn(metafile)));
 // vsce runs no scripts here, and without dependencies to collect it packs just these files.
 const vsce = createRequire(import.meta.url).resolve('@vscode/vsce/package.json').replace(/package\.json$/, 'vsce');
 execFileSync(process.execPath, [vsce, 'package', '--no-dependencies', '--allow-missing-repository',
-  '--skip-license', '--out', `../dist/xon-${version}.vsix`], { cwd: 'editor', stdio: 'inherit' });
+  '--out', `../dist/xon-${version}.vsix`], { cwd: 'editor', stdio: 'inherit' });
 
 /** The folders of the packages that went into a bundle. */
 function packagesIn({ outputs }) {

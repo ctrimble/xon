@@ -5,4 +5,5 @@
 !xonlint.schema.json
 !syntaxes/**
 !dist/**
+!LICENSE
 !THIRD-PARTY-NOTICES.txt

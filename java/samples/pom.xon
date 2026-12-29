@@ -10,6 +10,13 @@ project xmlns="http://maven.apache.org/POM/4.0.0"
   name [ "XON: XML Object Notation" ]
   description [ "More information per byte, but not terse." ]
 
+  licenses [
+    license [
+      name [ "Apache-2.0" ]
+      url [ "https://www.apache.org/licenses/LICENSE-2.0.txt" ]
+    ]
+  ]
+
   properties [
     maven.compiler.release [ "21" ]
     project.build.sourceEncoding [ "UTF-8" ]

@@ -23,3 +23,8 @@ For `.xon` files, which hold what an XML document says in a lighter syntax:
 - To format only when you ask: `"[xon]": { "editor.formatOnSave": false }`.
 
 The checking runs on VS Code's own Node. It needs neither Java nor a network.
+
+## License
+
+Copyright 2026 Christian Trimble. Under the Apache License, Version 2.0. The packages built into this
+extension keep their own licenses, which are in `THIRD-PARTY-NOTICES.txt`.
