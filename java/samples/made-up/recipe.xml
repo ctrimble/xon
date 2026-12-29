@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<r:recipe xmlns:r="urn:example:recipe" xmlns="http://www.w3.org/1999/xhtml" r:serves="4">
+  <r:name>Flat bread</r:name>
+  <r:ingredients>
+    <r:item r:amount="300" r:unit="g">flour</r:item>
+    <r:item r:amount="180" r:unit="ml">warm water</r:item>
+    <r:item r:amount="1" r:unit="tsp">salt</r:item>
+  </r:ingredients>
+  <r:steps>
+    <p>Mix the flour and the <em>warm</em> water, and <strong>wait</strong> for ten minutes.</p>
+    <p>Add the salt.<br/>Knead until it is smooth.</p>
+    <?timer minutes="30"?>
+    <p>Fry each side in a <a href="#pan">dry pan</a>.</p>
+  </r:steps>
+</r:recipe>

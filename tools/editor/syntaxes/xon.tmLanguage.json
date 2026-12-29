@@ -1,0 +1,209 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "XON",
+  "scopeName": "source.xon",
+  "fileTypes": [
+    "xon"
+  ],
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#instruction"
+    },
+    {
+      "include": "#declaration"
+    },
+    {
+      "include": "#reference"
+    },
+    {
+      "include": "#attribute"
+    },
+    {
+      "include": "#element"
+    },
+    {
+      "include": "#value"
+    },
+    {
+      "include": "#text"
+    },
+    {
+      "include": "#brackets"
+    },
+    {
+      "include": "#illegal"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.block.xon",
+      "begin": "#",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.comment.xon"
+        }
+      },
+      "end": "(?<=\\\")|(?=[^\\s\\\"])",
+      "patterns": [
+        {
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "instruction": {
+      "match": "(\\?)([\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.instruction.xon"
+        },
+        "2": {
+          "name": "keyword.other.instruction.xon"
+        }
+      }
+    },
+    "declaration": {
+      "patterns": [
+        {
+          "match": "(!)(document|doctype|element|attribute|entity|notation)(?![\\p{L}\\p{N}\\p{M}_.\\-·:])",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.keyword.xon keyword.other.declaration.xon"
+            },
+            "2": {
+              "name": "keyword.other.declaration.xon"
+            }
+          }
+        },
+        {
+          "match": "!(?:[\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)?",
+          "name": "invalid.illegal.declaration.xon"
+        }
+      ]
+    },
+    "reference": {
+      "match": "(&%?|%)([\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)",
+      "name": "constant.character.entity.xon",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.entity.xon"
+        }
+      }
+    },
+    "attribute": {
+      "match": "(?:([\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)(:))?([\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)(?=\\s*=)",
+      "captures": {
+        "1": {
+          "name": "entity.name.namespace.xon entity.other.attribute-name.xon"
+        },
+        "2": {
+          "name": "punctuation.separator.namespace.xon"
+        },
+        "3": {
+          "name": "entity.other.attribute-name.xon"
+        }
+      }
+    },
+    "element": {
+      "match": "(?:([\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)(:))?([\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)",
+      "captures": {
+        "1": {
+          "name": "entity.name.namespace.xon entity.name.tag.xon"
+        },
+        "2": {
+          "name": "punctuation.separator.namespace.xon"
+        },
+        "3": {
+          "name": "entity.name.tag.xon"
+        }
+      }
+    },
+    "value": {
+      "begin": "=",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.separator.key-value.xon"
+        }
+      },
+      "end": "(?<=\\\")|(?=[^\\s\\\"])",
+      "patterns": [
+        {
+          "name": "string.quoted.double.value.xon",
+          "begin": "\"",
+          "end": "\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.xon"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.xon"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#escapes"
+            }
+          ]
+        }
+      ]
+    },
+    "text": {
+      "name": "string.quoted.double.text.xon",
+      "begin": "\"",
+      "end": "\"",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.xon"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.xon"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#escapes"
+        }
+      ]
+    },
+    "escapes": {
+      "patterns": [
+        {
+          "name": "constant.character.escape.xon",
+          "match": "\\\\(?:[\\\"\\\\/nrtbf]|u[0-9A-Fa-f]{4})"
+        },
+        {
+          "name": "invalid.illegal.escape.xon",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "brackets": {
+      "patterns": [
+        {
+          "name": "punctuation.section.brackets.begin.xon",
+          "match": "\\["
+        },
+        {
+          "name": "punctuation.section.brackets.end.xon",
+          "match": "\\]"
+        }
+      ]
+    },
+    "illegal": {
+      "name": "invalid.illegal.character.xon",
+      "match": "[^\\s]"
+    }
+  }
+}

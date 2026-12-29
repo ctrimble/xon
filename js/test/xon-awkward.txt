@@ -1,0 +1,198 @@
+// XON documents that are easy to get wrong, one to a line. \n and the like are line breaks.
+ a 
+a[]
+ a [ ] 
+a[""]
+a [ "" "" ]
+a["x""y" "z"]
+a b="1" [ "x" ]
+a b="1"[c "x"]
+a[b c]
+a[b[]c]
+a[b" "c]
+a [ li id="x" br "Hello" em [ "Dune" ] ]
+a[b x="1" y c]
+a[b x="1" y = "2" c]
+a[b x="1" # "c" "d"]
+a [ # "c" ?p "d" ?q "" "t" ]
+a b = "\\u00e9\\/"
+a["\\ud83d\\ude00"]
+!doctype a [ !element a "( b , c )" ] a
+!doctype a a
+!doctype a [ ] a
+
+a b
+a a
+"x"
+title "Dune"
+a[
+a[b
+a[b[]
+a[b}]
+{a}
+a]
+a[]]
+a[(]
+a[][]
+a[b[][]]
+a["x"["y"]]
+a[b,c]
+a["x]
+a["x" b="1" ="2"]
+a["x"] b="1"
+a="1"
+a[b="1"]
+a b="1""x"
+a b="1"c="2"
+a[b x="1"c]
+a[#"c""x"]
+a[#"c"b]
+a[?p"c""x"]
+a b="1" b="2"
+a xmlns:p="u" xmlns:q="u" p:x="" q:x=""
+a b=1
+p:a
+a xmlns:p=""
+a xmlns:a="u"[a:b:c]
+1
+a["\\q"]
+a["\\b"]
+a["\\u0001"]
+a["\\u00"]
+a["\\ud83d"]
+a["\\ude00"]
+a[#"--"]
+a[#"\\r"]
+a[?xml "x"]
+a[?p "?>"]
+a[?p]
+a[&e]
+!doctype a[!entity e "x"]a[&e]
+a !doctype a
+!doctype a public="p" a
+!doctype a public="p  q" system="" a
+!doctype a[!element a "(b"]a
+!doctype a[!attribute a b type="NOPE" use="#IMPLIED"]a
+!doctype a[!element a "(b c)"]a
+!doctype a[!element a "(#PCDATA|b\t c)*"]a
+!doctype a[!attribute a b type="(x y)" use="#IMPLIED"]a
+!doctype a[!attribute a b type="NOTATION (x y)" use="#IMPLIED"]a
+!doctype a["x"]a
+!doctype a[!attribute a b use="#IMPLIED" c]a
+!doctype a[b]a
+!doctype a[!notation n system="s"
+#"c"!document version="1.0" a
+!document version="2.0" a
+!document standalone="yes" a
+!document encoding="US-ASCII" a
+!document version="1.0" encoding="?" a
+!document version="1.1" a["\u0001"]
+!document version="1.1" a["\\u0000"]
+a b c
+a [ b c = "1" d ]
+a [ b\nc\n= "1"\nd\n]
+a[b:c d:e="1" xmlns:b="u" xmlns:d="v"]
+a [ b # "c" x="1" ]
+a [ b ?p "d" x="1" ]
+a [ b "t" x="1" ]
+a [ b [ ] "t" c [ "" ] "u" # "c" "v" ?p "" "w" ]
+a[b"t"c"u"#"c" "v"?p"" "w"]
+a[""b""]
+a[&e b]
+!doctype a system="s" a[&e b&e"t"&e[]]
+!doctype a system="s" a[&e:f]
+!doctype a system="s" a[b&e c]
+!doctype a [ &%p ] a [ &x ]
+!doctype a[!entity %p " "!entity %q system="s"&%q]a
+!doctype a[!entity %p " " &%p b]a
+!doctype a[!element a "EMPTY"!attribute a b use="#IMPLIED"!attribute a c use="#IMPLIED"]a
+!doctype a[!element a "EMPTY"x]a
+!doctype a[!attribute a b default="1" !element c "ANY"]a c="2"
+!doctype a[!attribute a b default="1"]a[a b="2" a]
+!doctype a[!notation n public="p"#"c"?p"d"]a
+!doctype a[!notation n b="p"]a
+!doctype a system="s"[]a
+!doctype a system="s"a
+!doctype a b
+!doctype a b="1"
+!doctype a # "c" a
+!doctype a
+!doctype a[
+!doctype
+!doctype [ ] a
+!doctype a[ [ ] ]a
+!document a
+!document version="1.0"a
+!document version="1.0" # "c" a
+!document version="1.1" encoding="UTF-8" standalone="yes" !doctype a a
+!document [ ] a
+!document version="1.0" !document version="1.0" a
+! document version="1.0" a
+? p "d" a
+a[& e]
+?p "d" a ?q ""
+#"c"a#"d"
+# a
+#
+?
+!
+&
+a:
+a :b
+a[b= "1"]
+a b ="1"
+a b= "1" ["x"]
+a\n[\n]\n
+\n\na\n\nb="1"\n\n[\n\n"x"\n\n]\n\n
+a [ b\n\n c\n\n\n d ]
+a [\r\n  b x="1"\r\n  c [ "t" ]\r\n  "\r\n"\r\n]\r\n
+a [\r  b\r  "x\ry"\r]\r
+\uFEFFa [\n\tb\n]\n
+\uFEFFa [ } ]
+a\n  x="1"\n  y="2"\n[ b ]
+a\n    x="1"\n    y="2" [\n  b\n]
+a x="1"\n  y="2" [\n  b x="1"\n    y="2"\n  c\n]
+a [ b x="1" y="2"\n    "t" ]
+a [ " " b " " c "\n" d "\n" ]
+a [ b "\n" c "\t" d " x" ]
+a x="1" y="2" z="3" w="4" long="the quick brown fox jumps over the lazy dog, twice or so" [ b ]
+\uD83D\uDE00
+a[\uD83D\uDE00]
+a["x" \uD83D\uDE00]
+\uD800\uDC00 [ \uD800\uDC00="1" \uD800\uDC01 ]
+é ü="1" [ 中 文 "t" ]
+a[-b]
+a[1]
+a[b.c-d b_e]
+a['x']
+a["x", "y"]
+a["x"; b]
+a[ <b/> ]
+<a/>
+a [ // "c"\n ]
+a [ b ] ]
+a [ b [ c ] [ d ] ]
+a [ [ b ] ]
+[ a ]
+a xmlns="u" [ b xmlns="" c ]
+a xmlns:p="u" [ p:b p:c="1" p:d ]
+a xml:space="preserve" [ " " b " " ]
+a[b x="1"]c
+a["\\"]
+a["\\u00e9\\n\\t\\/\\r"]
+a["\t\u0001"]
+!document version="1.1" a["\\b\\f\\u0085\\u2028"]
+!document version="1.1" a["\u0085\u2028\u007F"]
+ \uFEFFa [ b ]
+\uFEFF\uFEFFa
+\ra\n  x="1"\n  y="2"
+ \ra\n    x="1"\n    y="2" [\r  b\r  c ]
+a [\n\n b\n\n\n c "x"\n\r d\r\n\r\n]\n\n\n# "z"\n\n
+p [ "a" b\n\n c d ]
+p [ "a"\n\n"b" c " "\n\n" " d\n\n" " e ]
+p [ b\n\n""\nc ""\n\n"t"\n\n"" ]
+a [ b "\n\n" c "\n"\n\n d "\n"\n\n" " e\n\n"\n" ]
+\n\n!document version="1.0"\n\n!doctype a [\n\n # "c"\n\n\n # "d"\n\n]\n\na
+a x="1"\n  y="2" [ b\n\n "t"\n\n c [ ] ]
+a xml:space="preserve" [ b\n\n c [ d\n\n e ] ]
+!doctype a system="s"\n\na [ b\n\n &e\n\n c ]

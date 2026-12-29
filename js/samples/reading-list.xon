@@ -1,0 +1,15 @@
+list name="Winter reading" [
+  book id="dune" status="read" pages="412" [
+    title [ "Dune" ]
+    author [ "Frank Herbert" ]
+    note [ "Read the " em [ "appendices" ] " too." ]
+  ]
+  book id="solaris" status="next" pages="204" [
+    title [ "Solaris" ]
+    author [ "Stanisław Lem" ]
+  ]
+  book id="left-hand" status="later" pages="286" [
+    title [ "The Left Hand of Darkness" ]
+    author [ "Ursula K. Le Guin" ]
+  ]
+]

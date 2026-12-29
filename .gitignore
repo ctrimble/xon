@@ -1,0 +1,13 @@
+# Built
+target/
+dist/
+node_modules/
+/js/page/index.html
+/tools/editor/THIRD-PARTY-NOTICES.txt
+*.vsix
+
+# Editors and systems
+.idea/
+*.iml
+.vscode/
+.DS_Store

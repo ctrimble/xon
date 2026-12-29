@@ -1,0 +1,15 @@
+<list name="Winter reading">
+  <book id="dune" status="read" pages="412">
+    <title>Dune</title>
+    <author>Frank Herbert</author>
+    <note>Read the <em>appendices</em> too.</note>
+  </book>
+  <book id="solaris" status="next" pages="204">
+    <title>Solaris</title>
+    <author>Stanisław Lem</author>
+  </book>
+  <book id="left-hand" status="later" pages="286">
+    <title>The Left Hand of Darkness</title>
+    <author>Ursula K. Le Guin</author>
+  </book>
+</list>

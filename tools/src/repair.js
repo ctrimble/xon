@@ -1,0 +1,590 @@
+/**
+ * Decides how a broken file is repaired: where a string without its closing quote ends (section 1 of
+ * ../../spec/RECOVERY.md), and which bracket is missing or too many (sections 4 and 5). The Java
+ * reader's BestEffortParser and Placement do the same, so a change here belongs there too. mend.js
+ * makes the small repairs, and calls on this.
+ */
+import { isNamePart, isNameStart, isSpace } from './chars.js';
+
+/** How far to read ahead when it isn't clear where a string ends. */
+const READ_AHEAD = 65536;
+/** How much of a string to search for structure that was meant to come after it. */
+const STRING_END = 1000;
+
+// Only XML's whitespace counts. JavaScript's \s has more.
+const SPACE = String.raw`[ \t\n\v\f\r]`;
+const NAME = String.raw`[^ \t\n\v\f\r\[\]{}="#?!&,;]+`;
+const BRACKETS = new RegExp(`(?:${SPACE}*[[\\]])+${SPACE}*$`);
+const STRUCTURE = new RegExp(`(?:${SPACE}*\\])*${SPACE}+${NAME}${SPACE}*[=\\[]${SPACE}*$`);
+const MORE_STRUCTURE =
+  new RegExp(`(?:${SPACE}*\\])*${SPACE}+${NAME}${SPACE}+${NAME}${SPACE}*=${SPACE}*$`);
+
+const isBreak = (c) => c === '\n' || c === '\r';
+
+// ------------------------------------------------------------------------------------- Text ahead
+
+export function skipSpace(text, i) {
+  while (isSpace(text.charCodeAt(i))) i++;
+  return i;
+}
+
+function ncNameEnd(text, i) {
+  let c = text.codePointAt(i);
+  if (c === undefined || !isNameStart(c)) return i;
+  while (c !== undefined && isNamePart(c)) {
+    i += c > 0xffff ? 2 : 1;
+    c = text.codePointAt(i);
+  }
+  return i;
+}
+
+/** Where the qualified name here ends, or the same place if there is none. */
+function nameEnd(text, i) {
+  const end = ncNameEnd(text, i);
+  if (end === i || text[end] !== ':') return end;
+  const local = ncNameEnd(text, end + 1);
+  return local > end + 1 ? local : end;
+}
+
+/** Whether there is an attribute here, after any whitespace. */
+export function isAttribute(text, i) {
+  const start = skipSpace(text, i);
+  const end = nameEnd(text, start);
+  return end > start && text[skipSpace(text, end)] === '=';
+}
+
+/** Whether the character starts nothing at all. */
+export const isStray = (c) => c !== undefined && !' \t\r\n"[]{}#?!&'.includes(c);
+
+export function spansLines(text, from, to) {
+  for (let i = from; i < to; i++) if (isBreak(text[i])) return true;
+  return false;
+}
+
+/** The quote that closes the string that opens here, or -1. */
+function closing(text, open) {
+  for (let i = open + 1; i < text.length; i++) {
+    if (text[i] === '"') return i;
+    if (text[i] === '\\') i++;
+  }
+  return -1;
+}
+
+/** The end of the line, less whitespace and the brackets that were meant to come after it. */
+export function lineEnd(text, from) {
+  let end = from;
+  let opened = false;
+  while (end < text.length && !isBreak(text[end])) {
+    opened ||= text[end] === '[';
+    end++;
+  }
+  while (end > from) {
+    const last = text[end - 1];
+    if (last === '[') opened = text.slice(from, end - 1).includes('[');
+    else if (!isSpace(last.charCodeAt(0)) && (last !== ']' || opened)) break;
+    end--;
+  }
+  return end;
+}
+
+/**
+ * Where a value without an opening quote ends, or -1 if there is none. That is after the closing
+ * quote, if the line has one that fits, and otherwise at the end of the word.
+ */
+export function bareValueEnd(text, i) {
+  let word = i;
+  while (word < text.length && !' \t\r\n"[]{}='.includes(text[word])) word++;
+  if (word === i || (word === i + 1 && '#?!&'.includes(text[i]))) return -1;
+  let quote = word;
+  while (quote < text.length && !isBreak(text[quote]) && text[quote] !== '"'
+    && quote - word < STRING_END) quote++;
+  if (text[quote] === '"') {
+    const after = text[quote + 1];
+    const value = text.slice(i, quote);
+    if ((after === undefined || ' \t\r\n[]'.includes(after))
+      && !BRACKETS.test(value) && !STRUCTURE.test(value)) return quote + 1;
+  }
+  if (text[skipSpace(text, word)] === '=') return -1;
+  return text[word] === '"' ? word + 1 : word;
+}
+
+// ----------------------------------------------------------------------------------------- Strings
+
+/** Finds where strings end. What a string is, 'text', 'attribute' or 'value', settles what may follow. */
+export class Quotes {
+  constructor(text) {
+    this.text = text;
+    /** Reading ahead has found nothing wrong up to here, so the strings up to here stand. */
+    this.clean = 0;
+    /** Where reading ahead found something wrong, which is still to come. */
+    this.mistakeAhead = -1;
+  }
+
+  /**
+   * Where the string that opens here ends: { end, closed }, with end before the closing quote. It is
+   * -1 if the opening quote should not be there. `broken` is whether something has been repaired.
+   */
+  end(start, kind, broken) {
+    const close = closing(this.text, start);
+    if (close >= 0 && (close < this.clean || !this.isDoubtful(start, close))) {
+      return { end: close, closed: true };
+    }
+    if (close >= 0 && !broken && start > this.mistakeAhead) {
+      const mistake = this.readable(close + 1, kind, false);
+      if (mistake === Infinity) return { end: close, closed: true };
+      this.mistakeAhead = mistake;
+    }
+    if (close < 0 && !/[[\]=]/.test(this.text.slice(start + 1))) {
+      return { end: this.text.length, closed: false };
+    }
+    let best = close;
+    let furthest = close < 0 ? start : this.readable(close + 1, kind, true);
+    for (const candidate of this.candidates(start, close)) {
+      const reach = candidate === start ? this.readable(start + 1, null, true)
+        : this.readable(candidate, kind, true);
+      if (reach > furthest) {
+        furthest = reach;
+        best = candidate;
+      }
+    }
+    if (best === start) return { end: -1, closed: false };
+    if (best < 0) return { end: this.text.length, closed: false };
+    return { end: best, closed: best === close };
+  }
+
+  isDoubtful(open, close) {
+    const after = this.text[close + 1];
+    return (after !== undefined && !' \t\r\n[]'.includes(after)) || spansLines(this.text, open, close);
+  }
+
+  /** Where else the string may end, best first. Its start stands for a quote that shouldn't be there. */
+  candidates(start, close) {
+    const { text } = this;
+    const end = close < 0 ? text.length : close;
+    const from = Math.max(start + 1, end - STRING_END);
+    const tail = text.slice(from, end);
+    const found = close < 0 || spansLines(text, start, close) ? [lineEnd(text, start + 1)] : [];
+    for (const structure of [BRACKETS, STRUCTURE, MORE_STRUCTURE]) {
+      const match = structure.exec(tail);
+      if (match) found.push(from + match.index);
+    }
+    return [...found, start];
+  }
+
+  /**
+   * How far the document can be read from here, looking only at which token may follow which.
+   *
+   * @param kind the string that would have ended here, or null if there was none
+   * @param toDoubt whether a string that is doubtful itself is far enough
+   */
+  readable(i, kind, toDoubt) {
+    const { text } = this;
+    const start = i;
+    let attributesMayFollow = kind === null || kind === 'attribute';
+    let declaration = false; // Its next string is its value, and no text.
+    let afterValue = kind === 'attribute' || kind === 'value';
+    const stringEnd = (open) => {
+      const quote = text[open] === '"' ? closing(text, open) : -1;
+      return quote < 0 ? -1 : quote + 1;
+    };
+    while (i - start < READ_AHEAD) {
+      const from = i;
+      i = skipSpace(text, i);
+      const touching = i === from && afterValue;
+      const c = text[i];
+      if (c === undefined) {
+        if (!toDoubt) this.clean = Infinity;
+        return Infinity;
+      }
+      const token = i;
+      const name = nameEnd(text, i);
+      if (name > i) {
+        if (touching) return token;
+        const equals = skipSpace(text, name);
+        afterValue = text[equals] === '=';
+        if (afterValue) {
+          const value = skipSpace(text, equals + 1);
+          if (!attributesMayFollow) i = -1;
+          else i = toDoubt && text[value] !== '"' ? bareValueEnd(text, value) : stringEnd(value);
+        } else {
+          i = name;
+        }
+        attributesMayFollow = true;
+      } else if (c === '&' || c === '!') {
+        const at = c === '&' && text[i + 1] === '%' ? i + 2 : i + 1;
+        const end = ncNameEnd(text, at);
+        i = end > at ? end : -1;
+        attributesMayFollow = c === '!';
+        afterValue = false;
+        declaration = c === '!';
+      } else if (c === '%') {
+        const end = ncNameEnd(text, i + 1);
+        i = declaration && end > i + 1 ? end : -1;
+        afterValue = false;
+      } else {
+        afterValue = false;
+        if (c === '"') {
+          i = touching ? -1 : stringEnd(i);
+          afterValue = declaration;
+        } else if (c === '[') {
+          i = attributesMayFollow ? i + 1 : -1;
+        } else if (c === ']') {
+          i++;
+        } else if (c === '#') {
+          i = stringEnd(skipSpace(text, i + 1));
+          afterValue = true;
+        } else if (c === '?') {
+          const end = ncNameEnd(text, i + 1);
+          i = end > i + 1 ? stringEnd(skipSpace(text, end)) : -1;
+          afterValue = true;
+        } else {
+          i = -1;
+        }
+        attributesMayFollow = false;
+        declaration = false;
+      }
+      if (i < 0) return token;
+      if (toDoubt && text[i - 1] === '"') {
+        const open = text.indexOf('"', token);
+        if (this.isDoubtful(open, i - 1)) return i;
+      }
+    }
+    if (!toDoubt) this.clean = Math.max(this.clean, i);
+    return Infinity;
+  }
+}
+
+// ---------------------------------------------------------------------------------------- Brackets
+
+/** How many items to hold before giving up on the indentation. */
+const LIMIT = 100000;
+/** How many brackets too many to look for. Each one goes through all that is held again. */
+const SEARCHES = 100;
+
+/** How wide the whitespace is that a line starts with, and whether it reaches this offset. */
+export function indentation(text, lineStart, offset) {
+  let width = 0;
+  let i = lineStart;
+  while (i < offset && isSpace(text.charCodeAt(i))) {
+    width = text[i] === '\t' ? (Math.floor(width / 8) + 1) * 8 : width + 1;
+    i++;
+  }
+  return { indent: width, startsLine: i === offset };
+}
+
+/**
+ * Makes sure that every bracket has a partner, and sends what it is sure of. While the indentation
+ * disagrees with the brackets, nodes are held here. If the brackets turn out to add up, everything is
+ * sent as it was written. If not, the indentation says where the mistake probably is.
+ *
+ * The items are nodes and ']'s in order: { kind, offset, end, line, startsLine, indent, empty, node },
+ * where kind is 'start' or 'end' of an element, 'group' for a '[' that follows no name, 'aside' for a
+ * comment or an instruction, or 'text'. An empty element has an 'end' with no offset right after its
+ * start.
+ *
+ * The host is what reads the document: it has send(item) and report(message, start, end, more).
+ */
+export class Placement {
+  constructor(host) {
+    this.host = host;
+    /** Text in front of the root, which goes into it. */
+    this.early = [];
+    this.root = null;
+    this.top = null;
+    this.numbers = 0;
+    /** What has been read but not sent: all since the first doubt, or since the root ended. */
+    this.held = [];
+    /** Where the root's end is in what is held, or -1 while it is open. */
+    this.rootEnd = -1;
+    this.doubting = false;
+    /** The innermost open element, and the next number, when the doubt began. */
+    this.topBefore = null;
+    this.numbersBefore = 0;
+    this.firstDoubt = null;
+    /** An empty element that starts the line, and is one if the next is indented no further. */
+    this.emptyElement = null;
+    /** Brackets that will look right if the next line is indented no further. */
+    this.unsettled = [];
+    /** Whether there is more to the doubt than the unsettled brackets. */
+    this.misplaced = false;
+    /** Held brackets that look like one too many. */
+    this.suspects = [];
+    this.searches = 0;
+    this.ignoreIndentation = false;
+    this.gaveUpAt = null;
+    /** The indentation of the first line, until another differs. */
+    this.onlyIndent = -1;
+    this.indented = false;
+    /** Whether the root's own end was dropped, so that a new one is no news. */
+    this.reopened = false;
+  }
+
+  put(item) {
+    if (item.startsLine && (item.kind !== 'end' || item.offset !== undefined)) {
+      this.indented ||= this.onlyIndent >= 0 && this.onlyIndent !== item.indent;
+      this.onlyIndent = item.indent;
+    }
+    if (!this.root) this.putBeforeRoot(item);
+    else if (this.rootEnd >= 0) this.putAfterRoot(item);
+    else this.putInside(item);
+  }
+
+  putBeforeRoot(item) {
+    if (item.kind === 'aside') {
+      this.host.send(item);
+    } else if (item.kind === 'text') {
+      this.report('text is only allowed inside an element, in its [ ]', item);
+      this.early.push(item);
+    } else if (item.kind === 'end') {
+      this.report("this ']' closes nothing", item);
+    } else if (item.kind === 'start') {
+      this.root = { parent: null, start: item, number: this.numbers++ };
+      this.top = this.root;
+      for (const early of this.early) this.host.send({ ...early, early: true });
+      this.host.send(item);
+    }
+  }
+
+  putAfterRoot(item) {
+    if (item.kind === 'aside') {
+      this.held.push(item);
+    } else if (item.kind === 'end') {
+      if (this.dropSuspect()) this.put(item);
+      else this.report("this ']' closes nothing", item);
+    } else {
+      if (item.startsLine) this.settle(item.indent);
+      if (!this.dropSuspect()) this.reopenRoot(item);
+      this.put(item);
+    }
+  }
+
+  reopenRoot(item) {
+    const [end] = this.held.splice(this.rootEnd, 1);
+    if (end.offset === undefined) {
+      this.report('a document has only one root element', item);
+    } else {
+      this.report(`this ']' ends the root element '${this.root.start.node.name.text}', but more`
+        + ` follows on line ${item.line + 1}${this.whereItLooksWrong()}`, end);
+    }
+    this.suspects = this.suspects.filter((s) => s !== end);
+    this.rootEnd = -1;
+    this.reopened = true;
+    this.top = this.root;
+    if (!this.doubting) this.release();
+  }
+
+  putInside(item) {
+    let settled = false;
+    const bracket = item.kind === 'end' && item.offset !== undefined;
+    if (!this.ignoreIndentation) {
+      const { start } = this.top;
+      if (item.startsLine && item.kind !== 'end') {
+        this.settle(item.indent);
+        if (this.top.parent && item.indent <= start.indent) {
+          this.doubt(item);
+          this.misplaced = true;
+        }
+        if (item.empty) {
+          this.doubt(item);
+          this.emptyElement = item;
+        }
+      } else if (bracket && item.startsLine) {
+        if (item.indent === start.indent) {
+          this.emptyElement = null;
+          this.suspects = this.suspects.filter((s) => !this.unsettled.some((u) => u.bracket === s));
+          this.unsettled = [];
+          if (this.doubting && !this.misplaced) this.trust();
+          settled = this.doubting && this.top.number < this.numbersBefore;
+        } else {
+          this.doubt(item);
+          this.misplaced = true;
+          if (item.indent > start.indent) {
+            this.suspects.push(item);
+            this.unsettled = [];
+          }
+        }
+      } else if (bracket && start.kind === 'start' && start.line < item.line) {
+        this.doubt(item);
+        this.suspects.push(item);
+        this.unsettled.push({ bracket: item, indent: start.indent });
+      }
+    }
+    if (item.kind === 'start' || item.kind === 'group') {
+      this.top = { parent: this.top, start: item, number: this.numbers++ };
+    } else if (item.kind === 'end') {
+      if (!this.top.parent) this.rootEnd = this.held.length;
+      this.top = this.top.parent;
+    }
+    if (this.doubting || this.rootEnd >= 0) this.held.push(item);
+    else this.host.send(item);
+    if (settled) {
+      this.trust();
+    } else if (this.held.length > LIMIT && this.rootEnd < 0) {
+      this.gaveUpAt = this.firstDoubt;
+      this.ignoreIndentation = true;
+      this.trust();
+    }
+  }
+
+  doubt(item) {
+    if (this.doubting) return;
+    this.doubting = true;
+    this.topBefore = this.top;
+    this.numbersBefore = this.numbers;
+    this.firstDoubt = item;
+  }
+
+  /** The next line has begun, and shows whether the brackets at the end of the last one fit. */
+  settle(indent) {
+    this.misplaced ||= this.emptyElement !== null && indent > this.emptyElement.indent;
+    this.emptyElement = null;
+    for (const closing of this.unsettled) {
+      if (indent <= closing.indent) this.suspects = this.suspects.filter((s) => s !== closing.bracket);
+      else this.misplaced = true;
+    }
+    this.unsettled = [];
+    if (this.doubting && !this.misplaced && this.rootEnd < 0) this.trust();
+  }
+
+  /** The brackets add up so far, so what is held is as it was written. */
+  trust() {
+    this.forget();
+    if (this.rootEnd < 0) this.release();
+  }
+
+  forget() {
+    this.doubting = false;
+    this.misplaced = false;
+    this.emptyElement = null;
+    this.unsettled = [];
+    this.suspects = [];
+  }
+
+  release() {
+    for (const item of this.held) this.host.send(item);
+    this.held = [];
+  }
+
+  /** Goes back to where the doubt began. */
+  rewind() {
+    const items = this.held;
+    this.held = [];
+    this.top = this.topBefore;
+    this.rootEnd = -1;
+    this.forget();
+    return items;
+  }
+
+  /**
+   * There is a bracket too many. Goes by the indentation to find it, or the element that it should
+   * have had a partner in. False if there is nothing to go by.
+   */
+  dropSuspect() {
+    if (this.suspects.length === 0 || !this.indented || this.searches++ >= SEARCHES) return false;
+    const [suspect] = this.suspects;
+    const partner = this.partner(suspect);
+    if (partner) {
+      const { name, end } = partner.node;
+      this.host.report(`'${name.text}' has a ']' but no '['`, name.start, name.end,
+        { repairedAt: end, opens: true });
+    } else {
+      this.report("this ']' closes nothing", suspect);
+    }
+    const items = this.rewind();
+    for (let i = 0; i < items.length; i++) {
+      if (items[i] === partner) {
+        partner.node.open = partner.node.end;
+        this.put({ ...partner, empty: false });
+        i++; // What follows is the end that an empty element has right away.
+      } else if (items[i] !== suspect || partner) {
+        this.put(items[i]);
+      }
+    }
+    return true;
+  }
+
+  /**
+   * The empty element that the bracket was meant to close: the one that starts its line, or for a
+   * bracket that starts a line itself, the last one indented like it. There has to be something
+   * between them.
+   */
+  partner(bracket) {
+    let depth = 0;
+    let between = false;
+    for (let i = this.held.indexOf(bracket) - 1; i >= 0; i--) {
+      const item = this.held[i];
+      if (item.kind === 'end') depth++;
+      if (item.kind === 'start' || item.kind === 'group') depth--;
+      if (depth < 0) return null;
+      if (!item.startsLine || (item.kind === 'end' && item.offset === undefined)) {
+        between ||= item.kind !== 'end';
+        continue;
+      }
+      const fits = between && depth === 0 && item.empty;
+      between = true;
+      if (!bracket.startsLine) return fits && item.line === bracket.line ? item : null;
+      if (item.indent <= bracket.indent) return fits && item.indent === bracket.indent ? item : null;
+    }
+    return null;
+  }
+
+  /** The document ends here. */
+  end(offset) {
+    if (!this.root) {
+      this.host.report('the document has no element', offset, offset);
+      return;
+    }
+    if (this.rootEnd < 0 && this.doubting && this.indented) this.addMissing();
+    this.ignoreIndentation = true;
+    let more = false;
+    while (this.rootEnd < 0) {
+      if (this.top.parent || !this.reopened) {
+        const { node, line } = this.top.start;
+        this.reportMissing(`the document ends inside '${node.name?.text ?? '['}', which opened on`
+          + ` line ${line + 1}${this.whereItLooksWrong()}`, offset, more);
+        more = true;
+      }
+      this.put({ kind: 'end', at: offset });
+    }
+    this.release();
+  }
+
+  whereItLooksWrong() {
+    return this.gaveUpAt
+      ? `. The indentation stops fitting on line ${this.gaveUpAt.line + 1}` : '';
+  }
+
+  reportMissing(message, repairedAt, minor = false) {
+    const { node, offset } = this.top.start;
+    this.host.report(message, offset, node.name?.end ?? offset + 1, { repairedAt, minor });
+  }
+
+  /** Closes elements where the indentation says they ended, but not more than are missing. */
+  addMissing() {
+    let missing = 0;
+    for (let f = this.top; f; f = f.parent) missing++;
+    this.ignoreIndentation = true;
+    for (const item of this.rewind()) {
+      const bracket = item.kind === 'end' && item.offset !== undefined;
+      if (this.rootEnd < 0 && item.startsLine
+        && (item.kind !== 'end' || (bracket && this.isOpenAt(item.indent)))) {
+        while (missing > 0 && this.top.parent && (bracket ? this.top.start.indent > item.indent
+          : this.top.start.indent >= item.indent)) {
+          this.reportMissing(`'${this.top.start.node.name?.text ?? '['}' has no ']'`, item.offset);
+          this.put({ kind: 'end', at: item.offset });
+          missing--;
+        }
+      }
+      this.put(item);
+    }
+  }
+
+  isOpenAt(indent) {
+    for (let f = this.top; f; f = f.parent) if (f.start.indent === indent) return true;
+    return false;
+  }
+
+  report(message, item) {
+    this.host.report(message, item.offset, item.end);
+  }
+}

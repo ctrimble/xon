@@ -1,0 +1,8 @@
+**
+!package.json
+!README.md
+!language-configuration.json
+!xonlint.schema.json
+!syntaxes/**
+!dist/**
+!THIRD-PARTY-NOTICES.txt

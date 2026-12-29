@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- before the doctype -->
+<!DOCTYPE book SYSTEM "book.dtd" [
+  <!ELEMENT book (title, para+)>
+  <!ELEMENT para (#PCDATA | em | img)*>
+  <!ATTLIST book lang CDATA "en" id ID #IMPLIED>
+  <!ATTLIST img src ENTITY #REQUIRED align (left|right) "left">
+  <!NOTATION png PUBLIC "-//EX//PNG" "image/png">
+  <!ENTITY logo SYSTEM "logo.png" NDATA png>
+  <!ENTITY company "Acme &amp; &quot;Sons&quot; 100&#37;">
+  <!ENTITY chapter2 SYSTEM "chapter2.xml">
+  <?editor keep-open?>
+  <!-- inside the doctype -->
+]>
+<?xml-stylesheet type="text/xsl" href="book.xsl"?>
+<book z="1" xmlns:x="urn:x" id="b1" a="2" xmlns="urn:book" x:m="3">
+  <title>Braces &lt; brackets</title>
+  <para>Hello <em>world</em>! From &company;. <!-- **/*.java --> She said "C:\dir"&#13;<![CDATA[<raw/>]]></para>
+  &chapter2;
+  <para><img src="logo"/></para>
+  <x:empty xmlns:x="urn:other" note="line&#10;two	tab"/>
+</book>

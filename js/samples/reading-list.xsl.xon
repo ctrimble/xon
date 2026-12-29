@@ -1,0 +1,37 @@
+# " Turns a reading list into a web page. "
+xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" [
+
+  xsl:output method="xml" omit-xml-declaration="yes"
+
+  xsl:template match="/list" [
+    html [
+      head [ title [ xsl:value-of select="@name" ] ]
+      body [
+        h1 [ xsl:value-of select="@name" ]
+        ul [
+          xsl:for-each select="book" [
+            xsl:sort select="@pages" data-type="number"
+            li id="{@id}" class="book {@status}" [
+              em [ xsl:value-of select="title" ]
+              xsl:text [ " by " ]
+              xsl:value-of select="author"
+              xsl:choose [
+                xsl:when test="@pages < 250" [ ", a short one" ]
+                xsl:when test="@pages > 400" [ ", a long one" ]
+                xsl:otherwise [
+                  ", "
+                  xsl:value-of select="@pages"
+                  " pages"
+                ]
+              ]
+              xsl:apply-templates select="note"
+            ]
+          ]
+        ]
+      ]
+    ]
+  ]
+
+  xsl:template match="note" [ p [ xsl:apply-templates ] ]
+  xsl:template match="em" [ strong [ xsl:apply-templates ] ]
+]

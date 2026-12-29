@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phrases xmlns="urn:example:phrases" area="kitchen">
+  <!-- The same three words in each language -->
+  <phrase id="tea">
+    <say xml:lang="en">Tea is ready</say>
+    <say xml:lang="fr">Le thé est prêt</say>
+    <say xml:lang="de">Der Tee ist fertig</say>
+    <say xml:lang="es">El té está listo</say>
+    <say xml:lang="uk">Чай готовий</say>
+    <say xml:lang="zh">茶好了</say>
+  </phrase>
+  <phrase id="hot">
+    <say xml:lang="en">Careful, "hot" means hot</say>
+    <say xml:lang="fr">Attention, c’est chaud</say>
+    <say xml:lang="de">Vorsicht, heiß</say>
+    <hint icon="steam"/>
+  </phrase>
+</phrases>

@@ -1,0 +1,19 @@
+<!DOCTYPE service PUBLIC "-//Example//Service Description//EN" "service.dtd">
+<service name="com.example.Kettle">
+  <interface name="com.example.Kettle.Control">
+    <method name="Boil">
+      <arg name="degrees" type="int" direction="in"/>
+      <arg name="started" type="boolean" direction="out"/>
+    </method>
+    <method name="Stop"/>
+    <signal name="Boiled">
+      <arg name="seconds" type="int"/>
+    </signal>
+    <property name="Level" type="double" access="read">
+      <note>Between <code>0</code> and <code>1</code>.</note>
+    </property>
+  </interface>
+  <interface name="com.example.Kettle.Light">
+    <property name="Color" type="string" access="readwrite"/>
+  </interface>
+</service>

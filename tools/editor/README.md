@@ -1,0 +1,23 @@
+# XON for VS Code
+
+**More information per byte, but not terse.**
+
+For `.xon` files, which hold what an XML document says in a lighter syntax:
+
+- **Colors, matching brackets and folding.**
+- **Mistakes as you type,** all of them and not just the first, and warnings for what is legal but
+  probably not meant. A `.xonlint.json` file turns rules off, here and on the command line alike.
+- **Formatting,** also when you save. A file with a mistake in it stays as it is.
+- **An outline** of the elements.
+- **Rename** (F2) on a namespace prefix. Where the prefix might also be used inside a value, as in
+  `select="p:book"`, the editor shows you those places first.
+- **Element names** that the file already uses, as you type one.
+
+## Settings
+
+- `xon.format.spacing`: `standard` lays a file out afresh. A blank line between nodes stays, several
+  become one, and there are none just inside a bracket. `keep` leaves all your line breaks and spaces
+  between nodes as they are.
+- To format only when you ask: `"[xon]": { "editor.formatOnSave": false }`.
+
+The checking runs on VS Code's own Node. It needs neither Java nor a network.

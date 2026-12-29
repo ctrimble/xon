@@ -1,0 +1,15 @@
+list name="Summer reading" [
+  book id="dune" pages="412" status="read" [
+    title [ "Dune" ]
+    author [ "Frank Herbert" ]
+    note [ "Worth it for the " em [ "worms" ] "." ]
+  ]
+  book id="emma" pages="474" status="unread" [
+    title [ "Emma" ]
+    author [ "Jane Austen" ]
+  ]
+  book id="time-machine" pages="118" status="read" [
+    title [ "The Time Machine" ]
+    author [ "H. G. Wells" ]
+  ]
+]

@@ -1,0 +1,185 @@
+package com.xiantrimble.xon;
+
+import java.io.IOException;
+import java.io.Writer;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Random;
+
+/** Writes XON as a careless person might, with every freedom the grammar allows. */
+final class MessyWriter extends SaxSerializer {
+
+  private static final String[] SPACES =
+      {"", " ", "  ", "\n", "\n\n", "\n  ", "\n      ", "\t", "\r\n", "\r\n\t", " \n "};
+
+  private final Random random;
+  private final Writer out;
+  private final Deque<Boolean> open = new ArrayDeque<>(); // whether each has its bracket yet
+  private char last = '[';
+  private boolean value; // whether the last token was a string that isn't text
+
+  MessyWriter(long seed, Writer out) {
+    this.random = new Random(~seed);
+    this.out = out;
+  }
+
+  private String space() {
+    return SPACES[random.nextInt(SPACES.length)];
+  }
+
+  private String someSpace() {
+    return SPACES[1 + random.nextInt(SPACES.length - 1)];
+  }
+
+  /** Writes one token or header, after space that is only there for certain where it has to be. */
+  private void token(String token, boolean isValue) throws IOException {
+    boolean name = "[]\"#?!&".indexOf(token.charAt(0)) < 0;
+    boolean needed = name && (value || "[]\"".indexOf(last) < 0) || token.startsWith("\"") && value;
+    out.write((needed ? someSpace() : space()) + token);
+    last = token.charAt(token.length() - 1);
+    value = isValue;
+  }
+
+  private void node(String node) throws IOException {
+    child();
+    token(node, node.endsWith("\""));
+  }
+
+  /** Opens the parent's bracket, if this is the first child. */
+  private void child() throws IOException {
+    if (!open.isEmpty() && !open.peek()) {
+      open.pop();
+      open.push(true);
+      token("[", false);
+    }
+  }
+
+  /** An empty pair of brackets, or one around an empty string, is the same as none. */
+  private void end(boolean mayHoldText) throws IOException {
+    if (!open.peek() && random.nextInt(3) == 0) {
+      child();
+      if (mayHoldText && random.nextBoolean()) {
+        token("\"\"", false);
+      }
+    }
+    if (open.pop()) {
+      token("]", false);
+    }
+  }
+
+  private String attributes(Object... namesAndValues) {
+    StringBuilder s = new StringBuilder();
+    for (int i = 0; i < namesAndValues.length; i += 2) {
+      if (namesAndValues[i + 1] != null) {
+        s.append(someSpace()).append(namesAndValues[i]).append(space()).append('=')
+            .append(space()).append(string((String) namesAndValues[i + 1]));
+      }
+    }
+    return s.toString();
+  }
+
+  private String string(String value) {
+    StringBuilder s = new StringBuilder("\"");
+    for (int i = 0; i < value.length(); i++) {
+      char c = value.charAt(i);
+      if (c == '\n' && random.nextBoolean()) {
+        s.append(random.nextBoolean() ? "\n" : "\r\n");
+      } else if (c < 0x20 && c != '\t' || c == '"' || c == '\\' || random.nextInt(6) == 0) {
+        s.append(String.format("\\u%04X", (int) c));
+      } else {
+        s.append(c);
+      }
+    }
+    return s.append('"').toString();
+  }
+
+  @Override
+  void writeDocumentStart() {}
+
+  @Override
+  void writeDocumentEnd() throws IOException {
+    out.write(space());
+  }
+
+  @Override
+  void writeDeclaration(String version, String encoding, String standalone) throws IOException {
+    node("!document" + attributes(
+        "standalone", standalone, "version", version, "encoding", encoding));
+  }
+
+  @Override
+  void writeStart(String name, List<Attribute> attributes) throws IOException {
+    List<Object> flat = new ArrayList<>();
+    for (Attribute a : attributes) {
+      flat.add(a.name());
+      flat.add(a.value());
+    }
+    node(name + attributes(flat.toArray()));
+    open.push(false);
+  }
+
+  @Override
+  void writeEnd(String name) throws IOException {
+    end(true);
+  }
+
+  @Override
+  void writeText(String text, boolean lastChild) throws IOException {
+    int split = text.offsetByCodePoints(0, random.nextInt(text.codePointCount(0, text.length()) + 1));
+    child();
+    token(string(text.substring(0, split)), false);
+    token(string(text.substring(split)), false);
+  }
+
+  @Override
+  void writeComment(String text) throws IOException {
+    node("#" + space() + string(text));
+  }
+
+  @Override
+  void writeInstruction(String target, String data) throws IOException {
+    node("?" + target + space() + string(data));
+  }
+
+  @Override
+  void writeEntity(String name) throws IOException {
+    node("&" + name);
+  }
+
+  @Override
+  void writeDoctypeStart(String name, String publicId, String systemId) throws IOException {
+    node("!doctype" + someSpace() + name + attributes("system", systemId, "public", publicId));
+    open.push(false);
+  }
+
+  @Override
+  void writeDoctypeEnd() throws IOException {
+    end(false);
+  }
+
+  @Override
+  void writeElementDeclaration(String name, String model) throws IOException {
+    node("!element" + someSpace() + name + space() + string(model));
+  }
+
+  @Override
+  void writeAttributeDeclaration(
+      String element, String name, String type, String use, String value) throws IOException {
+    node("!attribute" + someSpace() + element + someSpace() + name
+        + attributes("use", use, "default", value, "type", type));
+  }
+
+  @Override
+  void writeEntityDeclaration(String name, String value, String publicId, String systemId,
+      String notation) throws IOException {
+    node("!entity" + someSpace() + name + (value != null ? space() + string(value)
+        : attributes("notation", notation, "system", systemId, "public", publicId)));
+  }
+
+  @Override
+  void writeNotation(String name, String publicId, String systemId) throws IOException {
+    node("!notation" + someSpace() + name + attributes("system", systemId, "public", publicId));
+  }
+}

@@ -1,0 +1,192 @@
+# XON: XML Object Notation
+
+**More information per byte, but not terse.**
+
+This is version 0.3 of the format. A file's name ends in `.xon`.
+
+XON writes all the information in an XML document without repeating element names. An element is its
+name, its attributes, and then its children in `[ ]`. All text goes in double quotes.
+
+## Design rules
+
+- **The amount of whitespace never carries meaning.** There is whitespace or there isn't, and only
+  what is inside quotes is data.
+- **Attribute order is kept.** A reader reports it and a writer never sorts.
+- **A document settles after one loop.** Read it and write it, and from then on every pass gives the
+  same bytes.
+- **There is one way to write each thing.** That is why there is no shorter form for tables.
+
+## Side by side
+
+| | XML | XON |
+|---|---|---|
+| Element with children | `<a><b/><c/></a>` | `a [ b c ]` |
+| Attributes, namespaces | `<p:a x="1" xmlns:p="urn:p"/>` | `p:a x="1" xmlns:p="urn:p"` |
+| Text | `<title>Dune</title>` | `title [ "Dune" ]` |
+| Mixed content | `<p>Hello <b>world</b>!</p>` | `p [ "Hello " b [ "world" ] "!" ]` |
+| Text after an empty element | `<p><br/>Hello</p>` | `p [ br "Hello" ]` |
+| Comment | `<!-- why -->` | `# " why "` |
+| Processing instruction | `<?target data?>` | `?target "data"` |
+| Entity left unexpanded | `&chapter2;` | `&chapter2` |
+| Escapes | `a &lt; "b" \` | `"a < \"b\" \\"` |
+| XML declaration | `<?xml version="1.0" encoding="UTF-8"?>` | `!document version="1.0" encoding="UTF-8"` |
+
+A DOCTYPE holds its declarations the way an element holds children:
+
+```
+!doctype book system="book.dtd" [
+  !element book "(title,para+)"
+  !attribute book id type="ID" use="#IMPLIED"
+  !attribute img align type="(left|right)" default="left"
+  !notation png system="image/png"
+  !entity logo system="logo.png" notation="png"
+  !entity chapter2 system="chapter2.xml"
+  !entity company "Acme"
+  !entity %common system="common.ent"
+  &%common
+]
+```
+
+## Where an element ends
+
+Attributes end at the first thing that isn't `name=`. What comes there decides:
+
+- **A `[`:** it opens the element's children, and the element ends at the matching `]`.
+- **Anything else:** the element is empty and has already ended. What follows is its sibling.
+
+So `li id="x" br "Hello" em [ "Dune" ]` is four siblings: `li`, `br`, the text and `em`. A reader
+needs to look past one name, to see whether an `=` follows it.
+
+## Grammar
+
+`NCName` and `Char` are XML's. Whitespace may go between any two tokens below, except inside a
+`QName` and right after `!`, `?`, `&` and `%`.
+
+```
+document    = [ properties ] { misc } [ doctype { misc } ] element { misc }
+properties  = "!document" attributes                     version, encoding, standalone
+
+element     = QName attributes [ "[" { child } "]" ]
+attributes  = { QName "=" string }
+child       = element | string | misc | reference
+
+misc        = comment | instruction
+comment     = "#" string
+instruction = "?" NCName string
+reference   = "&" NCName
+
+doctype     = "!doctype" QName attributes [ "[" { declaration } "]" ]     public, system
+declaration = "!element"   QName string
+            | "!attribute" QName QName attributes                         type, use, default
+            | "!entity"    entity string
+            | "!entity"    entity attributes                              public, system, notation
+            | "!notation"  NCName attributes                              public, system
+            | "&" "%" NCName
+            | misc
+entity      = [ "%" ] NCName
+
+QName       = NCName [ ":" NCName ]
+string      = '"' { Char except '"' and '\' | escape } '"'
+escape      = "\" ( '"' | "\" | "/" | "n" | "r" | "t" | "b" | "f" | "u" four hex digits )
+```
+
+Whitespace has to go in two places:
+
+- **Between two names,** or they would be one: `a b`.
+- **Between a value and a name or a string,** where a value is any string that isn't text: an
+  attribute's, a comment, an instruction's data, or a declaration's. So `x="1" y="2"` and
+  `x="1" "text"`, but `"text"em` is fine.
+
+Beyond the grammar:
+
+- `a`, `a [ ]` and `a [ "" ]` all mean an empty element. A writer writes `a`.
+- An instruction always has its string, `""` when it has no data. Otherwise text after it could be
+  taken for its data.
+- Strings side by side as children join, so `"a" "b"` is `"ab"`.
+- A string may hold line breaks as they are. A raw CRLF or CR counts as one `\n`, as in XML.
+- Namespaces work as in XML: an undeclared prefix is an error, and so is a repeated attribute.
+- Anything XML can't hold is an error, so every valid file converts to XML. Control characters, and
+  so `\b` and `\f`, need `version="1.1"`.
+- Curly braces mean nothing outside quotes, and are an error there.
+
+### XML's spaces are text
+
+`<a/><b/>` is `a b`, and `<a/> <b/>` is `a " " b`. The space between the names in the first is only
+there to keep them apart, and never turns into a space in XML.
+
+### What the encoding means
+
+An XON file is UTF-8. `encoding` in `!document` is a property of the *document*: the encoding its XML
+form is written in. Converting to XML uses it, and turns characters that it lacks into references. So
+an ISO-8859-1 file goes to XON and back to the same bytes.
+
+Without `!document` the XML form is UTF-8 with no declaration. `encoding="UTF-16"` can stand without
+a version, for the UTF-16 files that have no declaration.
+
+## How a writer lays it out
+
+None of this changes what a file means. A writer that is given the spacing between nodes keeps it.
+Otherwise:
+
+- Each child starts a line, unless its element starts with text. Then the children stay on one line.
+- In an element whose attributes have a line each, every child starts a line.
+- Text after an empty element, a comment or an instruction starts a line of its own. Beside
+  `select="@pages"` it would look like another value.
+- Whitespace with a line break in it, which is how XML is indented, goes at the end of the line it
+  ends.
+- `[` stays on the line of the last attribute.
+
+## The Information Set, property by property
+
+"Follows" means that the property can be worked out from others, as it is for an XML file.
+
+| Item | Property | How it is written |
+|---|---|---|
+| Document | children, document element | The nodes at the top level |
+| | version | `!document version="1.0"`. No `!document`, no value |
+| | character encoding scheme | `encoding="…"`, or UTF-8 |
+| | standalone | `standalone="yes"` or `"no"`, or left out |
+| | notations, unparsed entities | `!notation` and `!entity` in the doctype |
+| | base URI | Follows from where the file is |
+| | all declarations processed | Follows: false if there is an external DTD that wasn't read |
+| Element | namespace name, local name, prefix | `prefix:name`, with the namespace declared in scope |
+| | attributes | In order, after the name |
+| | children | In order, inside the `[ ]` |
+| | namespace attributes | `xmlns="…"` and `xmlns:p="…"`, in their place among the attributes |
+| | in-scope namespaces, base URI, parent | Follow |
+| Attribute | namespace name, local name, prefix | As for elements |
+| | normalized value | The string. It means exactly what it says |
+| | specified | Written means specified. Left out, with a `default` declared, means not |
+| | attribute type | `type="…"` in `!attribute` |
+| | references, owner element | Follow |
+| Processing instruction | target, content | `?target "content"` |
+| | notation, base URI, parent | Follow |
+| Unexpanded entity reference | name | `&name` |
+| | system and public identifier | `!entity name public="…" system="…"` |
+| | declaration base URI, parent | Follow |
+| Character | character code | The character, or an escape |
+| | element content whitespace | Follows from `!element` |
+| | parent | Follows |
+| Comment | content | `# "content"` |
+| Document type declaration | system and public identifier | `!doctype name public="…" system="…"` |
+| | children | `?target "content"` among the declarations |
+| Unparsed entity | name, identifiers, notation name | `!entity name system="…" notation="…"` |
+| | notation, declaration base URI | Follow |
+| Notation | name, identifiers | `!notation name public="…" system="…"` |
+| | declaration base URI | Follows |
+| Namespace | prefix, namespace name | The `xmlns` attributes in scope |
+
+**Kept, though the Information Set leaves it out.** Attribute order, the DOCTYPE name, element
+content models, default values, declaration order and comments inside a DOCTYPE.
+
+**Not kept, and not in the Information Set.** CDATA section boundaries (the text stays), `<a/>`
+against `<a></a>`, quote style, character references against plain characters, whitespace inside
+tags, and entity boundaries once an entity has been expanded.
+
+**Never read.** An external DTD stays where it is and only its identifiers are kept.
+
+## Earlier versions
+
+- **0.2** put everything but text in braces: `{ ul { li id="x" { br } "Hello" } }`. It isn't in
+  this repository.
+- **0.1** had both: `{ ul [ { li } ] }`.

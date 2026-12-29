@@ -1,0 +1,25 @@
+{
+  "name": "xon-tools",
+  "version": "0.3.1",
+  "description": "A linter, a language server, a VS Code extension and git diff support for XON.",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "bin": {
+    "xon-lint": "./dist/xon-lint.cjs",
+    "xon-language-server": "./dist/xon-language-server.cjs",
+    "xon-textconv": "./dist/xon-textconv.cjs"
+  },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node build.js",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "vscode-languageclient": "^9.0.1",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
+  }
+}

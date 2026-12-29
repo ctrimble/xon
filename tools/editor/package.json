@@ -1,0 +1,86 @@
+{
+  "name": "xon",
+  "displayName": "XON: XML Object Notation",
+  "description": "More information per byte, but not terse. Colors, checks, formatting and an outline for .xon files.",
+  "version": "0.3.1",
+  "publisher": "xiantrimble",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Formatters"
+  ],
+  "keywords": [
+    "xon",
+    "xml"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [
+      {
+        "id": "xon",
+        "aliases": [
+          "XON"
+        ],
+        "extensions": [
+          ".xon"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "xon",
+        "scopeName": "source.xon",
+        "path": "./syntaxes/xon.tmLanguage.json"
+      }
+    ],
+    "jsonValidation": [
+      {
+        "fileMatch": ".xonlint.json",
+        "url": "./xonlint.schema.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[xon]": {
+        "editor.formatOnSave": true,
+        "editor.defaultFormatter": "xiantrimble.xon"
+      }
+    },
+    "configuration": {
+      "title": "XON",
+      "properties": {
+        "xon.format.spacing": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "keep"
+          ],
+          "default": "standard",
+          "scope": "window",
+          "enumDescriptions": [
+            "Lay the file out afresh, the same way every time. One blank line between nodes stays, and several become one.",
+            "Keep the line breaks and spaces between nodes as they are, and tidy only what is inside a tag."
+          ],
+          "description": "What formatting does with the spacing between nodes."
+        },
+        "xon.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "scope": "window",
+          "description": "Logs what the editor and the language server say to each other."
+        }
+      }
+    }
+  }
+}

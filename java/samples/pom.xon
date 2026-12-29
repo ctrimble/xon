@@ -1,0 +1,76 @@
+!document version="1.0" encoding="UTF-8"
+project xmlns="http://maven.apache.org/POM/4.0.0"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd" [
+  modelVersion [ "4.0.0" ]
+
+  groupId [ "com.xiantrimble" ]
+  artifactId [ "xon" ]
+  version [ "0.3.0-SNAPSHOT" ]
+  name [ "XON: XML Object Notation" ]
+  description [ "More information per byte, but not terse." ]
+
+  properties [
+    maven.compiler.release [ "21" ]
+    project.build.sourceEncoding [ "UTF-8" ]
+  ]
+
+  dependencies [
+    # " Reads XML. The JDK's copy of it drops processing instructions inside a DOCTYPE. "
+    dependency [
+      groupId [ "xerces" ]
+      artifactId [ "xercesImpl" ]
+      version [ "2.12.2" ]
+    ]
+    dependency [
+      groupId [ "org.junit.jupiter" ]
+      artifactId [ "junit-jupiter" ]
+      version [ "5.14.4" ]
+      scope [ "test" ]
+    ]
+  ]
+
+  build [
+    finalName [ "xon" ]
+    plugins [
+      plugin [
+        artifactId [ "maven-compiler-plugin" ]
+        version [ "3.14.1" ]
+      ]
+      plugin [
+        artifactId [ "maven-surefire-plugin" ]
+        version [ "3.5.4" ]
+      ]
+      plugin [
+        artifactId [ "maven-jar-plugin" ]
+        version [ "3.4.2" ]
+        configuration [
+          archive [
+            manifest [
+              addClasspath [ "true" ]
+              addDefaultImplementationEntries [ "true" ]
+              classpathPrefix [ "lib/" ]
+              mainClass [ "com.xiantrimble.xon.Main" ]
+            ]
+          ]
+        ]
+      ]
+      plugin [
+        artifactId [ "maven-dependency-plugin" ]
+        version [ "3.8.1" ]
+        executions [
+          execution [
+            phase [ "package" ]
+            goals [
+              goal [ "copy-dependencies" ]
+            ]
+            configuration [
+              includeScope [ "runtime" ]
+              outputDirectory [ "${project.build.directory}/lib" ]
+            ]
+          ]
+        ]
+      ]
+    ]
+  ]
+]

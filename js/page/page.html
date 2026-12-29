@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>XON: XML Object Notation</title>
+<meta name="claude:search" content="XON, XML Object Notation: more information per byte, but not terse. A live converter between XML and XON, a text format where an element is its name, its attributes and then its children in square brackets, with text in quotes. Type or paste on either side and the other side follows, with mistakes shown by line and column. Below it are the sizes, a count of the eleven XML Information Set items, and what a round trip or a browser DOM would lose. Two code panes on a stone background with brick red accents. Also: XML to JSON-like converter, XON playground, XML in braces.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--ink:light-dark(#171513,#f0ece6);--soft:light-dark(#5d5750,#b3aba1);
+--panel:light-dark(#fff,#211e1b);--line:light-dark(#cfcac2,#3d3833);--brick:light-dark(#c8371e,#ff7d61);--field:light-dark(#fff,#2b2723);
+--name:light-dark(#171513,#fff);--attr:light-dark(#b3301a,#ff9179);--value:light-dark(#7a4d00,#e8b765);--text:light-dark(#1c5a86,#8fc4ec);--note:light-dark(#6b655d,#a1998f);
+--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+header,main{max-width:1400px;margin:auto;padding-inline:max(16px,2.5vw)}
+header{padding-block:22px 14px;display:flex;flex-wrap:wrap;align-items:end;gap:8px 28px}
+h1{margin:0;font-size:clamp(28px,4.4vw,46px);line-height:1.08;letter-spacing:-.02em;text-wrap:balance}
+header>div{flex:none;max-width:100%}
+header p{margin:0;max-width:56ch;color:var(--soft)}
+header .tagline{margin-top:6px;font-size:clamp(17px,1.7vw,20px);line-height:1.35;font-weight:500;color:var(--ink)}
+h2{margin:0;font-size:17px;line-height:1.3}
+button,select,input[type=number],.file{font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:0 12px}
+button,.file,select,.check{cursor:pointer}
+button:hover,.file:hover,select:hover{border-color:var(--ink)}
+:is(button,select,input,textarea):focus-visible,.file:focus-within{outline:3px solid var(--brick);outline-offset:1px}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-bottom:14px}
+.tools label{display:flex;align-items:center;gap:8px}
+.file{position:relative;overflow:hidden}
+.file input{position:absolute;inset:0;opacity:0;font-size:16px}
+.check{min-height:44px}
+.check input{width:20px;height:20px;accent-color:var(--brick);margin:0}
+#width{width:84px}
+[hidden]{display:none!important}
+.panes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.pane{background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--line);border-radius:4px;display:flex;flex-direction:column}
+.pane.source{border-top-color:var(--brick)}
+.pane.wrong{border-color:var(--brick)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:6px 6px 6px 14px;border-bottom:1px solid var(--line)}
+.bar span{color:var(--soft);font-size:14px;margin-right:auto}
+.bar button{border-color:transparent;background:none;text-decoration:underline;text-underline-offset:3px}
+.edit{position:relative;height:clamp(300px,58vh,680px);overflow:hidden}
+.edit pre,.edit textarea{margin:0;border:0;padding:12px 14px;font:14px/1.5 var(--mono);white-space:pre;tab-size:4;letter-spacing:0;font-variant-ligatures:none;text-align:left}
+.edit pre{position:absolute;top:0;left:0;min-width:100%;width:max-content;pointer-events:none;color:var(--ink);will-change:transform}
+.edit textarea{position:absolute;inset:0;width:100%;height:100%;resize:none;overflow:auto;background:transparent;color:transparent;caret-color:var(--ink);border-radius:0;outline-offset:-3px!important}
+.edit textarea::selection{background:color-mix(in srgb,var(--brick) 30%,transparent)}
+.plain textarea{color:var(--ink)}
+.stale pre{opacity:.45}
+/* No bold: on some phones it would be wider than the text you type on. */
+.edit b{font-weight:400;color:var(--name)}.edit i{font-style:normal;color:var(--attr)}.edit u{text-decoration:none;color:var(--value)}
+.edit s{text-decoration:none;color:var(--text)}.edit em{font-style:normal;color:var(--note)}
+.mistake{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:8px 8px 8px 14px;background:var(--brick);color:light-dark(#fff,#171513)}
+.mistake p{margin:0;flex:1 1 200px;overflow-wrap:anywhere}
+.mistake button{background:transparent;border-color:currentColor;color:inherit}
+.below{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding-block:14px 40px}
+#inventory{grid-template-columns:minmax(0,1fr);padding-top:0}#below{padding-bottom:14px}
+.below section{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:16px 18px 18px}
+.below ul{margin:8px 0 0;padding-left:20px}.below li{margin:4px 0;overflow-wrap:anywhere}
+.below p{margin:8px 0 0}
+.lost{color:var(--brick);font-weight:700}
+.size{display:grid;grid-template-columns:92px minmax(0,1fr);gap:6px 10px;align-items:center;margin-top:10px}
+.size>span{font-size:14px;color:var(--soft)}
+.track{display:flex;align-items:center;gap:8px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.track div{height:22px;background:var(--ink);border-radius:2px;flex:none}
+.track.here div{background:var(--brick)}
+.items{list-style:none;margin:10px 0 0!important;padding:0!important;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 18px}
+.items li{display:flex;align-items:baseline;gap:10px;border-top:1px solid var(--line);padding:6px 0;margin:0!important;line-height:1.25}
+.items b{font-size:22px;font-variant-numeric:tabular-nums;min-width:1.6em}
+.items .none{color:var(--soft)}.items .none b{font-weight:400}
+.rounds{display:flex;gap:6px;margin-top:10px}
+.rounds span{flex:1;text-align:center;padding:8px 2px;border-radius:3px;font-size:14px;background:var(--ink);color:var(--bg)}
+.rounds .first{background:none;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+.rounds .off{background:var(--brick)}
+footer{max-width:1400px;margin:auto;padding:0 max(16px,2.5vw) 32px;color:var(--soft);font-size:14px}
+/* Safari on iPhone and iPad puts three pixels of its own beside the text of a textarea. */
+@supports (-webkit-touch-callout:none){.edit textarea{padding-inline:11px}}
+@media (max-width:760px){.panes,.below{grid-template-columns:minmax(0,1fr)}.edit{height:clamp(240px,42vh,460px)}.edit pre,.edit textarea{font-size:16px}
+.tools label:not(.file):not(.check){flex:1 1 100%}.tools select{flex:1}}
+@media (prefers-reduced-motion:no-preference){.track div{transition:width .2s}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>XON: XML Object Notation</h1>
+    <p class="tagline">More information per byte, but not terse.</p>
+  </div>
+  <p>Type on either side and the other follows. Nothing you type leaves this page.</p>
+</header>
+<main>
+  <div class="tools">
+    <label for="sample">Try <select id="sample"></select></label>
+    <label class="file" for="open">Open a file<input id="open" type="file" accept=".xml,.svg,.xhtml,.xsd,.xsl,.pom,.rss,.atom,.plist,.xon,text/xml,application/xml"></label>
+    <label for="attributes">Attributes <select id="attributes">
+      <option value="guess">as the input has them</option>
+      <option value="one-line">on one line</option>
+      <option value="own-lines">on their own lines</option>
+      <option value="width">on their own lines past a width</option>
+    </select></label>
+    <label id="width-label" for="width" hidden>Characters <input id="width" type="number" min="0" max="500" value="60" inputmode="numeric"></label>
+    <label class="check" for="tidy"><input id="tidy" type="checkbox" checked>Indentation in XML is only layout</label>
+    <label class="check" for="minified"><input id="minified" type="checkbox">Minify the XON</label>
+  </div>
+  <div class="panes">
+    <section class="pane" id="pane-xml">
+      <div class="bar"><h2>XML</h2><span id="size-xml"></span><button id="copy-xml" type="button">Copy</button></div>
+      <div class="edit"><pre aria-hidden="true"></pre><textarea id="xml" aria-label="XML" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" wrap="off"></textarea></div>
+      <div class="mistake" role="status" hidden><p></p><button type="button" id="go-xml">Go to it</button></div>
+    </section>
+    <section class="pane" id="pane-xon">
+      <div class="bar"><h2>XON</h2><span id="size-xon"></span><button id="copy-xon" type="button">Copy</button></div>
+      <div class="edit"><pre aria-hidden="true"></pre><textarea id="xon" aria-label="XON" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" wrap="off"></textarea></div>
+      <div class="mistake" role="status" hidden><p></p><button type="button" id="go-xon">Go to it</button></div>
+    </section>
+  </div>
+  <div class="below" id="below">
+    <section><h2>What changes on the way</h2><ul id="changes"></ul></section>
+    <section><h2>Size, as shown above</h2><div class="size" id="sizes"></div></section>
+    <section><h2>Five rounds there and back</h2><div class="rounds" id="rounds"></div><p id="rounds-note"></p></section>
+    <section><h2>What a browser’s DOM would drop</h2><ul id="dom"></ul></section>
+  </div>
+  <div class="below" id="inventory">
+    <section><h2>The eleven kinds of item in the XML Information Set</h2><ul class="items" id="items"></ul></section>
+  </div>
+</main>
+<footer>XON is an experiment, at version 0.3. This page runs the same JavaScript module that runs in Node.</footer>
+<script type="module">
+/*MODULE*/
+
+// ------------------------------------------------------------------------------------ The page
+{
+  const $ = (id) => document.getElementById(id);
+  const SAMPLES = /*SAMPLES*/[];
+  const HIGHLIGHT_LIMIT = 100_000; // Longer text is shown in one color.
+  const CHECK_LIMIT = 300_000; // Five rounds of anything longer would hold up typing.
+  const KEEP_LIMIT = 200_000;
+
+  const sides = Object.fromEntries(['xml', 'xon'].map((name) => {
+    const pane = $('pane-' + name);
+    return [name, {
+      name, pane, area: $(name), shown: pane.querySelector('pre'), edit: pane.querySelector('.edit'),
+      mistake: pane.querySelector('.mistake'), size: $('size-' + name), place: null,
+    }];
+  }));
+  let source = 'xml';
+  let latest = 0;
+
+  const other = (name) => sides[name === 'xml' ? 'xon' : 'xml'];
+  const plural = (n, one, many = one + 's') => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
+  const list = (names, most = 6) => names.slice(0, most).join(', ')
+    + (names.length > most ? ` and ${names.length - most} more` : '');
+
+  // Colors
+
+  const escapeHtml = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+  const mark = (tag, s) => `<${tag}>${escapeHtml(s)}</${tag}>`;
+
+  /** Splits text by rules of [mode, pattern, tag, next mode], the first that fits at each place. */
+  function colored(text, rules, mode) {
+    let html = '';
+    let i = 0;
+    while (i < text.length) {
+      let found = null;
+      for (const [when, pattern, tag, next] of rules) {
+        if (when !== mode) continue;
+        pattern.lastIndex = i;
+        found = pattern.exec(text);
+        if (found) {
+          html += tag ? mark(tag, found[0]) : escapeHtml(found[0]);
+          mode = next ?? mode;
+          break;
+        }
+      }
+      if (!found) html += escapeHtml(text[i]);
+      i += found ? found[0].length : 1;
+    }
+    return html;
+  }
+
+  const XML_RULES = [
+    ['out', /<!--[^]*?(?:-->|$)/y, 'em'],
+    ['out', /<\?[^]*?(?:\?>|$)/y, 'em'],
+    ['out', /<!\[CDATA\[[^]*?(?:\]\]>|$)/y, 's'],
+    ['out', /<[!/]?[^\s<>/="']*/y, 'b', 'in'],
+    ['out', /[&%][^\s;<&]*;/y, 'i'],
+    ['out', /\]>/y, 'b'],
+    ['out', /[^<&%\]]+/y, 's'],
+    ['in', /\/?>/y, 'b', 'out'],
+    ['in', /\[/y, 'b', 'out'],
+    ['in', /"[^"]*"?|'[^']*'?/y, 'u'],
+    ['in', /[^\s<>/="'[]+/y, 'i'],
+    ['in', /\s+/y, null],
+  ];
+  const XON_RULES = [
+    ['value', /\s+/y, null],
+    ['value', /"(?:[^"\\]|\\[^])*"?/y, 'u', 'out'],
+    ['value', /(?=[^\s"])/y, null, 'out'],
+    ['note', /\s+/y, null],
+    ['note', /"(?:[^"\\]|\\[^])*"?/y, 'em', 'out'],
+    ['note', /(?=[^\s"])/y, null, 'out'],
+    ['out', /\s+/y, null],
+    ['out', /"(?:[^"\\]|\\[^])*"?/y, 's'],
+    ['out', /#|\?[^\s"[\]=#?!&]*/y, 'em', 'note'],
+    ['out', /&[^\s"[\]=#?!&]*/y, 'i'],
+    ['out', /=/y, null, 'value'],
+    ['out', /[^\s"[\]=#?!&]+(?=\s*=)/y, 'i'],
+    ['out', /[[\]]|!?[^\s"[\]=#?!&]+/y, 'b'],
+  ];
+
+  function paint(side) {
+    const { area, shown, edit, name } = side;
+    const plain = area.value.length > HIGHLIGHT_LIMIT;
+    edit.classList.toggle('plain', plain);
+    shown.innerHTML = plain ? ''
+      : (name === 'xml' ? colored(area.value, XML_RULES, 'out') : colored(area.value, XON_RULES, 'out'));
+    follow(side);
+  }
+
+  function follow({ area, shown }) {
+    shown.style.transform = `translate(${-area.scrollLeft}px, ${-area.scrollTop}px)`;
+  }
+
+  // Converting
+
+  function settings() {
+    const attributes = $('attributes').value;
+    const width = Number.parseInt($('width').value, 10);
+    return {
+      attributes: attributes === 'width' ? (width >= 0 ? width : 60) : attributes,
+      tidy: $('tidy').checked,
+      minified: $('minified').checked,
+    };
+  }
+
+  const styleOf = (text, isXml, attributes) => {
+    const guess = isXml ? guessXmlStyle(text) : guessXonStyle(text);
+    return styleFor(attributes, guess);
+  };
+
+  /** XML to XON, with what the reader and the indentation filter noticed. */
+  function convertXml(xml, { attributes, tidy, minified }) {
+    const writer = new XonWriter({ minified, style: styleOf(xml, true, attributes) });
+    const filter = tidy ? new Indentation(writer, 'drop') : null;
+    const report = readXml(xml, filter ?? writer);
+    return { text: writer.toString(), report, dropped: filter?.dropped ?? 0 };
+  }
+
+  function showMistake(side, e) {
+    const { mistake, pane, area } = side;
+    side.place = null;
+    mistake.hidden = !e;
+    pane.classList.toggle('wrong', Boolean(e));
+    if (!e) return;
+    if (!(e instanceof MarkupError)) console.error(e);
+    const message = e instanceof MarkupError ? e.message : `This page failed on it: ${e.message}`;
+    mistake.querySelector('p').textContent = e.line
+      ? `Line ${e.line}, column ${e.column}: ${message}` : message;
+    mistake.querySelector('button').hidden = !e.line;
+    if (e.line) {
+      let start = 0;
+      for (let line = 1; line < e.line; line++) start = area.value.indexOf('\n', start) + 1;
+      side.place = Math.min(area.value.length, start + e.column - 1);
+    }
+  }
+
+  function convert() {
+    const from = sides[source];
+    const to = other(source);
+    const text = from.area.value;
+    const chosen = settings();
+    from.pane.classList.add('source');
+    to.pane.classList.remove('source');
+    showMistake(to, null);
+    paint(from);
+    let result;
+    try {
+      result = source === 'xml' ? convertXml(text, chosen) : { text: toXml(text, chosen) };
+    } catch (e) {
+      showMistake(from, e);
+      to.edit.classList.add('stale');
+      $('below').hidden = $('inventory').hidden = true;
+      from.size.textContent = '';
+      to.size.textContent = 'from before the mistake';
+      keep();
+      return;
+    }
+    showMistake(from, null);
+    from.edit.classList.remove('stale');
+    to.edit.classList.remove('stale');
+    to.area.value = result.text;
+    paint(to);
+    $('below').hidden = $('inventory').hidden = false;
+    inspect(text, result, chosen);
+    keep();
+  }
+
+  // What is under the panes
+
+  function items(target, texts) {
+    target.replaceChildren(...texts.map((t) => {
+      const li = document.createElement('li');
+      if (typeof t === 'object') li.className = 'lost';
+      li.textContent = typeof t === 'object' ? t.lost : t;
+      return li;
+    }));
+  }
+
+  function inspect(text, result, chosen) {
+    const xon = source === 'xml' ? result.text : text;
+    const xml = source === 'xml' ? text : result.text;
+    const long = text.length > CHECK_LIMIT;
+    const rounds = long ? null : loop(text, chosen);
+    showRounds(rounds);
+    items($('changes'), source === 'xml'
+      ? changesFromXml(result, rounds) : changesFromXon(xon, xml, chosen));
+    showItems(xon);
+    showDom(xon);
+    showSizes(xml, xon);
+  }
+
+  /** The text after each of five rounds through the other format. */
+  function loop(text, chosen) {
+    const options = { ...chosen, minified: false };
+    const step = source === 'xml'
+      ? (d) => toXml(toXon(d, options), options) : (d) => toXon(toXml(d, options), chosen);
+    const rounds = [text];
+    for (let i = 0; i < 5; i++) rounds.push(step(rounds[i]));
+    return rounds;
+  }
+
+  function showRounds(rounds) {
+    $('rounds').replaceChildren(...(rounds ?? []).slice(1).map((round, i) => {
+      const span = document.createElement('span');
+      const same = round === rounds[i];
+      span.textContent = same ? 'same' : i === 0 ? 'settles' : 'changes';
+      span.className = same ? '' : i === 0 ? 'first' : 'off';
+      return span;
+    }));
+    const what = source === 'xml' ? 'XML' : 'XON';
+    $('rounds-note').textContent = !rounds ? 'This document is too long to loop on every keystroke.'
+      : rounds[1] === rounds[0] ? `Your ${what} came back byte for byte, every time.`
+      : rounds.slice(2).every((r) => r === rounds[1])
+        ? `The first round put your ${what} in the writer’s own style. After that, not a byte moved.`
+        : 'This never settled, which is a bug.';
+  }
+
+  function changesFromXml({ report, dropped }, rounds) {
+    const found = report.lostReferences.map(({ name, line }) => ({
+      lost: `Lost: &${name}; in an attribute on line ${line}. Only a DTD in another file says what it`
+        + ' stands for, and an attribute has no place for a reference.',
+    }));
+    if (dropped > 0) {
+      found.push(`${plural(dropped, 'run')} of indentation left out. Untick “Indentation in XML is`
+        + ' only layout” to keep them as text.');
+    }
+    if (report.expandedEntities.size > 0) {
+      found.push(`Written out as text: ${list([...report.expandedEntities].map((n) =>
+        (n.startsWith('%') ? n : '&' + n) + ';'))}.`);
+    }
+    if (report.cdataSections > 0) {
+      found.push(`${plural(report.cdataSections, 'CDATA section')} became plain text.`);
+    }
+    if (report.characterReferences > 0) {
+      found.push(`${plural(report.characterReferences, 'character reference')} became the character`
+        + ' itself.');
+    }
+    if (rounds && rounds[1] === rounds[0]) return ['Nothing. It would come back as the same XML, byte for byte.'];
+    if (!report.lostReferences.length) {
+      const spelling = 'spelling: quotes, spacing inside tags, or <a></a> for <a/>.';
+      found.push(found.length ? 'Any other change is ' + spelling : 'Only ' + spelling);
+    }
+    return found;
+  }
+
+  function changesFromXon(xon, xml, { tidy, attributes }) {
+    const found = [];
+    if (toXon(xml, { tidy, attributes }) !== xon) {
+      found.push('Your own spacing between nodes stays on this side, as in XML it would be text.'
+        + (tidy ? ' Only blank lines inside the root element go along.' : ''));
+    }
+    if (tidy && /\n[ \t]*</.test(xml)) found.push('The XML is indented for reading.');
+    const encoding = /^<\?xml[^>]*encoding="([^"]*)"/.exec(xml)?.[1];
+    if (encoding && !/^utf-8$/i.test(encoding)) {
+      found.push(`Saved as a file, the XML would be in ${encoding}, so any character that it lacks is a`
+        + ' reference.');
+    }
+    return found.length ? found : ['Nothing. It would come back as the same bytes.'];
+  }
+
+  const KINDS = ['document', 'elements', 'attributes', 'processing instructions', 'unexpanded entities',
+    'characters', 'comments', 'document type', 'unparsed entities', 'notations', 'namespaces'];
+  const ONE = { elements: 'element', attributes: 'attribute',
+    'processing instructions': 'processing instruction', 'unexpanded entities': 'unexpanded entity',
+    characters: 'character', comments: 'comment', 'unparsed entities': 'unparsed entity',
+    notations: 'notation', namespaces: 'namespace' };
+
+  function showItems(xon) {
+    const count = Object.fromEntries(KINDS.map((kind) => [kind, 0]));
+    const namespaces = new Set();
+    let inDoctype = false;
+    readXon(xon, {
+      startDocument: () => { count.document++; },
+      startElement(uri, localName, qName, attributes) {
+        count.elements++;
+        for (const a of attributes) if (!/^xmlns(:|$)/.test(a.qName)) count.attributes++;
+      },
+      startPrefixMapping: (prefix, uri) => { if (uri) namespaces.add(`${prefix}=${uri}`); },
+      characters: (text) => { for (const _ of text) count.characters++; },
+      processingInstruction: () => { count['processing instructions']++; },
+      comment: () => { if (!inDoctype) count.comments++; }, // The set leaves those in a DOCTYPE out.
+      skippedEntity: () => { if (!inDoctype) count['unexpanded entities']++; },
+      startDTD: () => { count['document type']++; inDoctype = true; },
+      endDTD: () => { inDoctype = false; },
+      unparsedEntityDecl: () => { count['unparsed entities']++; },
+      notationDecl: () => { count.notations++; },
+    });
+    count.namespaces = namespaces.size;
+    $('items').replaceChildren(...KINDS.map((kind) => {
+      const li = document.createElement('li');
+      const b = document.createElement('b');
+      b.textContent = count[kind].toLocaleString('en');
+      li.className = count[kind] ? '' : 'none';
+      li.append(b, count[kind] === 1 ? ONE[kind] ?? kind : kind);
+      return li;
+    }));
+  }
+
+  function showDom(xon) {
+    let lost;
+    try {
+      ({ lost } = toDom(xon));
+    } catch (e) {
+      items($('dom'), [`This browser can’t build one: ${e.message}`]);
+      return;
+    }
+    const say = {
+      declaration: (names) => `The XML declaration’s ${names.join(', ').replace(/, (?=\w+$)/, ' and ')}`,
+      declarations: (names) => `In the DOCTYPE: ${list(names)}`,
+      entities: (names) => `References left unexpanded: ${list(names.map((n) => `&${n};`))}`,
+      defaults: (names) => `That these came from a default: ${list(names)}`,
+    };
+    // The spacing isn't information, so it is only worth a word when it is someone's own.
+    const found = lost.filter(({ what }) => say[what]).map(({ what, names }) => say[what](names));
+    items($('dom'), found.length ? found : ['No information. It has room for all of this document.']);
+  }
+
+  const bytes = (text) => new TextEncoder().encode(text);
+
+  async function zipped(data) {
+    if (typeof CompressionStream === 'undefined') return null;
+    const stream = new Blob([data]).stream().pipeThrough(new CompressionStream('gzip'));
+    return (await new Response(stream).arrayBuffer()).byteLength;
+  }
+
+  async function showSizes(xml, xon) {
+    const mine = ++latest;
+    const plain = [bytes(xml), bytes(xon)];
+    const change = ([a, b]) => {
+      const percent = Math.round(100 * (b - a) / a);
+      return percent === 0 ? 'the same' : `${Math.abs(percent)}% ${percent < 0 ? 'smaller' : 'larger'}`;
+    };
+    sides.xml.size.textContent = plural(plain[0].length, 'byte');
+    sides.xon.size.textContent =
+      `${plural(plain[1].length, 'byte')}, ${change(plain.map((p) => p.length))}`;
+    const rows = [['XML', plain[0].length], ['XON', plain[1].length]];
+    const draw = () => {
+      const most = Math.max(...rows.map((r) => r[1]));
+      $('sizes').replaceChildren(...rows.flatMap(([name, size], i) => {
+        const label = document.createElement('span');
+        label.textContent = name;
+        const track = document.createElement('div');
+        track.className = i % 2 ? 'track here' : 'track';
+        const bar = document.createElement('div');
+        bar.style.width = `calc((100% - 128px) * ${Math.max(0.01, size / most)})`; // room for the number
+        const note = document.createElement('span');
+        note.textContent = size.toLocaleString('en')
+          + (i % 2 ? `, ${change([rows[i - 1][1], size]).replace(/(\d+%) smaller/, '−$1').replace(/(\d+%) larger/, '+$1')}` : '');
+        track.append(bar, note);
+        return [label, track];
+      }));
+    };
+    draw();
+    try {
+      const small = await Promise.all(plain.map(zipped));
+      if (mine !== latest || small[0] === null) return;
+      rows.push(['XML, gzip', small[0]], ['XON, gzip', small[1]]);
+      draw();
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  // What people do
+
+  let timer = 0;
+  function typed(name) {
+    source = name;
+    paint(sides[name]);
+    clearTimeout(timer);
+    const { length } = sides[name].area.value;
+    if (length < 20_000) convert();
+    else timer = setTimeout(convert, 300);
+  }
+
+  function load(name, text) {
+    sides[name].area.value = text;
+    source = name;
+    convert();
+    for (const side of Object.values(sides)) {
+      side.area.scrollTop = side.area.scrollLeft = 0;
+      follow(side);
+    }
+  }
+
+  /** The settings belong to both sides, so XON being typed is laid out again to match. */
+  function setAgain(event) {
+    $('width-label').hidden = $('attributes').value !== 'width';
+    const own = sides.xon.area;
+    if (source === 'xon' && event?.target.id !== 'tidy') {
+      const { attributes, minified } = settings();
+      try {
+        own.value = minified || event?.target.id === 'minified'
+          ? format(own.value, { attributes, minified }) : copy(own.value, { attributes });
+      } catch (e) {
+        if (!(e instanceof MarkupError)) throw e; // It is shown when the text is converted.
+      }
+    }
+    convert();
+  }
+
+  for (const side of Object.values(sides)) {
+    side.area.addEventListener('input', () => typed(side.name));
+    side.area.addEventListener('scroll', () => follow(side), { passive: true });
+    $('go-' + side.name).addEventListener('click', () => {
+      if (side.place === null) return;
+      const end = Math.min(side.area.value.length, side.place + 1);
+      side.area.focus();
+      side.area.setSelectionRange(side.place, end);
+      const before = side.area.value.slice(0, side.place);
+      const line = before.split('\n').length - 1;
+      const column = side.place - before.lastIndexOf('\n') - 1;
+      const height = Number.parseFloat(getComputedStyle(side.area).lineHeight) || 21;
+      side.area.scrollTop = Math.max(0, (line - 4) * height);
+      side.area.scrollLeft = Math.max(0, (column - 20) * height * 0.4);
+    });
+    $('copy-' + side.name).addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      try {
+        await navigator.clipboard.writeText(side.area.value);
+        button.textContent = 'Copied';
+      } catch {
+        side.area.focus();
+        side.area.select();
+        button.textContent = 'Selected, now copy';
+      }
+      setTimeout(() => { button.textContent = 'Copy'; }, 1800);
+    });
+  }
+  for (const id of ['attributes', 'width', 'tidy', 'minified']) $(id).addEventListener('change', setAgain);
+
+  $('sample').append(new Option('a sample…', ''), ...SAMPLES.map((s) => new Option(s.title, s.title)));
+  $('sample').addEventListener('change', (event) => {
+    const sample = SAMPLES.find((s) => s.title === event.target.value);
+    if (sample) load(sample.side, sample.text);
+  });
+  $('open').addEventListener('change', async (event) => {
+    const [file] = event.target.files;
+    if (!file) return;
+    event.target.value = '';
+    $('sample').value = '';
+    try {
+      const { text } = decodeXml(new Uint8Array(await file.arrayBuffer()));
+      load(/^[\ufeff\s]*</.test(text) ? 'xml' : 'xon', text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n'));
+    } catch (e) {
+      showMistake(sides[source], new MarkupError(`${file.name}: ${e.message}`));
+    }
+  });
+
+  // The page comes back as it was left
+
+  const state = () => ({
+    source, text: sides[source].area.value, sample: $('sample').value,
+    attributes: $('attributes').value, width: $('width').value,
+    tidy: $('tidy').checked, minified: $('minified').checked,
+  });
+  function keep() {
+    try {
+      const now = state();
+      if (now.text.length <= KEEP_LIMIT) localStorage.setItem('xon-page', JSON.stringify(now));
+    } catch {
+      // Then it only lasts as long as the page.
+    }
+  }
+  function start(saved) {
+    let was = saved && Object.hasOwn(sides, saved.source) ? saved : null;
+    if (!was) {
+      try {
+        was = JSON.parse(localStorage.getItem('xon-page'));
+      } catch {
+        was = null;
+      }
+    }
+    if (typeof was?.text === 'string' && was.text.trim() !== '') {
+      $('attributes').value = was.attributes;
+      $('width').value = was.width;
+      $('tidy').checked = was.tidy;
+      $('minified').checked = was.minified;
+      $('sample').value = SAMPLES.some((s) => s.title === was.sample) ? was.sample : '';
+      $('width-label').hidden = was.attributes !== 'width';
+      load(was.source === 'xon' ? 'xon' : 'xml', was.text);
+    } else {
+      $('sample').value = SAMPLES[0].title;
+      load(SAMPLES[0].side, SAMPLES[0].text);
+    }
+  }
+  const hot = window.claude?.hot;
+  hot?.snapshot?.(state);
+  if (hot?.ready) hot.ready(start);
+  else start(hot?.data);
+}
+</script>
+</body>
+</html>
