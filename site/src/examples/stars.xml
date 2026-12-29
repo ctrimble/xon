@@ -1,0 +1,16 @@
+<stars night="2026-09-12">
+  <star id="albireo" magnitude="3.1" split="34">
+    <name>Albireo</name>
+    <in>Cygnus</in>
+    <note>One is <em>gold</em>, the other <em>blue</em>.</note>
+  </star>
+  <star id="vega" magnitude="0.03">
+    <name>Vega</name>
+    <in>Lyra</in>
+  </star>
+  <star id="mizar" magnitude="2.2" split="14">
+    <name>Mizar</name>
+    <in>Ursa Major</in>
+    <note>Alcor, beside it, needs no telescope.</note>
+  </star>
+</stars>

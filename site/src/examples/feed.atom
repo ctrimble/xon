@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Owl Hill night log</title>
+  <id>tag:owlhill.example,2026:log</id>
+  <updated>2026-09-13T01:40:00Z</updated>
+  <author>
+    <name>The night shift</name>
+  </author>
+
+  <entry>
+    <title>Clear until one</title>
+    <id>tag:owlhill.example,2026:log/212</id>
+    <link href="https://owlhill.example/log/212"/>
+    <updated>2026-09-13T01:40:00Z</updated>
+    <summary type="html">Saturn, &lt;b&gt;twice&lt;/b&gt;</summary>
+  </entry>
+
+  <entry>
+    <title>Rain</title>
+    <id>tag:owlhill.example,2026:log/211</id>
+    <link href="https://owlhill.example/log/211"/>
+    <updated>2026-09-11T22:05:00Z</updated>
+    <summary>Played cards.</summary>
+  </entry>
+</feed>

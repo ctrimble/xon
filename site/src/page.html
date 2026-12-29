@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>XON: XML without the paperwork</title>
+<meta name="description" content="XON is a readable way to write XML. Same information, no end tags. See web pages, SVG, XSLT, Maven POMs and more in both forms, and convert your own.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="canonical" href="{{address}}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{{address}}">
+<meta property="og:site_name" content="XON">
+<meta property="og:title" content="XML without the paperwork">
+<meta property="og:description" content="XON is a readable way to write XML. Same information, no end tags.">
+<meta property="og:image" content="{{address}}banner.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{{bannerAlt}}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="XML without the paperwork">
+<meta name="twitter:description" content="XON is a readable way to write XML. Same information, no end tags.">
+<meta name="twitter:image" content="{{address}}banner.png">
+<meta name="twitter:image:alt" content="{{bannerAlt}}">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/inconsolata.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="site.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+
+<header class="hero">
+  <nav aria-label="On this page">
+    <a class="brand" href="#top">XON</a>
+    <a href="#why">Why</a>
+    <a href="#examples">Examples</a>
+    <a href="#convert">Converter</a>
+    <a href="#format">Format</a>
+    <a href="https://github.com/ctrimble/xon">GitHub</a>
+  </nav>
+  <h1 id="top">XML without the paperwork.</h1>
+  <div class="pitch">
+    <div>
+      <p class="lead">Same information. No end tags.</p>
+      <p>XON is XML Object Notation: more information per byte, but not terse.</p>
+    </div>
+    <p class="actions"><a class="button" href="#convert">Paste your own XML</a> <a class="button quiet" href="#examples">See more documents</a></p>
+  </div>
+  <div class="heap" aria-hidden="true">{{heap}}</div>
+  <div class="pair" role="group" aria-label="The same XSLT stylesheet in XML and in XON">
+    {{pitch}}
+  </div>
+  <p class="heap-note">Underneath: the {{endTagCount}} end tags from the ten XML files on this page. XON didn’t need any of them.</p>
+</header>
+
+<main id="main">
+<section id="why" class="why" aria-labelledby="why-title">
+  <h2 id="why-title">Everything is filed. Nothing is filled in twice.</h2>
+  <div class="checklist">
+      <h3>Nothing goes missing</h3>
+      <p>The W3C’s XML Information Set names eleven kinds of thing that a document can hold. XON has a place for every one, and keeps your attributes in order too, which the W3C doesn’t ask for.</p>
+      <ul>{{checklist}}</ul>
+      <p class="fine">The tests take 1,000 random documents around each route between the two formats, and compare what comes back.</p>
+  </div>
+  <div class="proofs">
+    <div>
+      <h3>Java can’t tell the difference</h3>
+      <p>The reader is a standard SAX parser, so it goes wherever one goes. Java’s own XSLT processor runs a stylesheet written in XON, as it is.</p>
+      <pre tabindex="0" role="group" aria-label="Java code">transformer.transform(
+    new SAXSource(new XonReader(), input),
+    result);</pre>
+    </div>
+    <div>
+      <h3>Your XML diffs, readable</h3>
+      <p>Set git up once, and changes to XML files show as XON. The files themselves stay XML. If someone only indented one again, the diff is empty.</p>
+      <pre class="diff" tabindex="0" role="group" aria-label="A git diff of a Maven POM, shown as XON">{{diff}}</pre>
+    </div>
+    <div>
+      <h3>The editor is ready</h3>
+      <p>The VS Code extension colors, folds, formats and marks mistakes as you type. For everything else there’s a linter and a language server.</p>
+    </div>
+    <div>
+      <h3>Lose a bracket, keep the file</h3>
+      <p>Best effort mode repairs broken files, with the indentation as a hint. We took one <code>]</code> out of a real, tidy file, 898 times over. It put the original back 898 times. For a lost quote it was 879 out of 900.</p>
+    </div>
+  </div>
+</section>
+
+<section id="examples" class="examples" aria-labelledby="examples-title">
+  <h2 id="examples-title">What does it look like for my files?</h2>
+  <p class="intro">Nine kinds of document from an observatory that doesn’t exist. The end tags are highlighted. Point at an element, or tap it, to find it on the other side.</p>
+  <nav class="tabs" aria-label="Kinds of document">{{tabs}}</nav>
+  <div class="folder">
+{{examples}}
+  </div>
+</section>
+
+<section id="convert" class="convert" aria-labelledby="convert-title">
+  <h2 id="convert-title">Now yours</h2>
+  <p class="intro">Type or paste on either side, and the other side follows. It all happens in this page, and nothing you type is sent anywhere. Your browser keeps the last text for your next visit.</p>
+  <noscript><p>The converter needs JavaScript. The rest of the page doesn’t.</p></noscript>
+  <div class="converter" hidden>
+    <div class="tools">
+      <label for="sample">Start from <select id="sample"><option value="">my own text</option>{{options}}</select></label>
+      <label for="attributes">Attributes <select id="attributes">
+        <option value="guess">as they come</option>
+        <option value="one-line">on one line</option>
+        <option value="own-lines">on a line each</option>
+      </select></label>
+      <label class="check" for="tidy"><input id="tidy" type="checkbox" checked> Indentation is only layout</label>
+      <label class="file" for="open">Open a file<input id="open" type="file"></label>
+    </div>
+    <div class="panes">
+      <div class="pane" id="pane-xml">
+        <div class="bar"><h3>XML</h3><span id="size-xml"></span><button id="copy-xml" type="button">Copy<span class="sr"> the XML</span></button></div>
+        <div class="edit"><pre aria-hidden="true"></pre><textarea id="xml" aria-label="XML" aria-describedby="mistake-xml" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" wrap="off"></textarea></div>
+        <p class="mistake" id="mistake-xml" role="status"></p>
+      </div>
+      <div class="pane" id="pane-xon">
+        <div class="bar"><h3>XON</h3><span id="size-xon"></span><button id="copy-xon" type="button">Copy<span class="sr"> the XON</span></button></div>
+        <div class="edit"><pre aria-hidden="true"></pre><textarea id="xon" aria-label="XON" aria-describedby="mistake-xon" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" wrap="off"></textarea></div>
+        <p class="mistake" id="mistake-xon" role="status"></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="format" class="format" aria-labelledby="format-title">
+  <h2 id="format-title">The whole form, on one page</h2>
+  <table>
+    <thead><tr><th scope="col">The rule</th><th scope="col">XML</th><th scope="col">XON</th></tr></thead>
+    <tbody>{{rules}}</tbody>
+    <tbody class="rare"><tr><th colspan="3" scope="colgroup">And the things you meet once a year</th></tr>{{rarities}}</tbody>
+  </table>
+  <p>Escapes inside quotes are the ones you know from JSON. The <a href="https://github.com/ctrimble/xon/blob/develop/spec/GRAMMAR.md">full grammar</a> covers the corners.</p>
+</section>
+
+<section class="house" id="principles" aria-labelledby="house-title">
+  <h2 id="house-title">The principles, and what you get</h2>
+  <p class="intro">First of all, nothing gets lost. Four more principles decide what a file is like to live with.</p>
+  <ol>
+    <li>
+      <h3>Reformat freely</h3>
+      <p>Indent a file, wrap it or squeeze it onto one line, and it still says the same thing. The amount of whitespace never carries meaning, so these two are one document.</p>
+      <div class="twins"><pre>{{spaceA}}</pre><pre>{{spaceB}}</pre></div>
+    </li>
+    <li>
+      <h3>A diff shows what changed</h3>
+      <p>Attributes keep the order they were written in, and nothing sorts them. So the real edit isn’t buried under a reshuffle.</p>
+      <pre>{{order}}</pre>
+    </li>
+    <li>
+      <h3>Open and save without noise</h3>
+      <p>Untidy XML is tidied on the first pass. After that, every trip there and back gives the same bytes, so a tool that only opens and saves a file leaves it alone.</p>
+      <pre>{{settle}}</pre>
+    </li>
+    <li>
+      <h3>Every file reads alike</h3>
+      <p>Whoever or whatever wrote it, a formatted file has one form for each thing. You can type an empty element in three ways and a comment in two, and each always comes back as the first.</p>
+      <pre>{{oneWay}}</pre>
+    </li>
+  </ol>
+</section>
+
+<section class="small-print" aria-labelledby="print-title">
+  <h2 id="print-title">The small print, in normal print</h2>
+  <dl>
+    <div><dt>Is it smaller?</dt><dd>A little. Eight real files came out 1% to 34% smaller with the indentation left out, and 0% to 10% smaller once both were gzipped. If size is your problem, use gzip. XON is for the people who read the file.</dd></div>
+    <div><dt>Do I have to move my files?</dt><dd>No. It converts both ways, so your files can stay XML while you read and edit them as XON.</dd></div>
+    <div><dt>Is it finished?</dt><dd>It’s an experiment, at version 0.4, and the syntax can still change. There’s a Java version and a JavaScript one, and they are tested against each other.</dd></div>
+    <div><dt>Can I use it?</dt><dd>Yes. It’s under the <a href="https://github.com/ctrimble/xon/blob/develop/LICENSE">Apache License 2.0</a>, so you can use it, change it and build on it. The code and the editor tools are all in <a href="https://github.com/ctrimble/xon">the repo</a>.</dd></div>
+  </dl>
+</section>
+</main>
+
+<footer>
+  <p><strong>XON</strong> <a href="https://github.com/ctrimble/xon">github.com/ctrimble/xon</a></p>
+  <p>Copyright 2026 Christian Trimble. XON is under the <a href="https://github.com/ctrimble/xon/blob/develop/LICENSE">Apache License 2.0</a>.</p>
+  <p>This site has no tracking and loads nothing from other sites. The typefaces are <a href="fonts/inconsolata-OFL.txt">Inconsolata</a> and <a href="fonts/atkinson-OFL.txt">Atkinson Hyperlegible Next</a>, under the SIL Open Font License.</p>
+</footer>
+</body>
+</html>

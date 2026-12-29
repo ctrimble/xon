@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<!-- The picture for shared links, 1200 by 630. banner.py draws it, once build.js has filled in the names in braces. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>XON: XML without the paperwork</title>
+<style>
+@font-face{font-family:Inconsolata;src:url(../site/fonts/inconsolata.woff2);font-weight:200 900;font-stretch:50% 200%}
+@font-face{font-family:Atkinson;src:url(../site/fonts/atkinson.woff2);font-weight:200 800}
+@page{size:1200px 630px;margin:0}
+body{margin:0;width:1200px;height:630px;position:relative;overflow:hidden;background:#f3f3f0;color:#14192b;font-family:Inconsolata}
+h1{position:absolute;left:64px;top:46px;margin:0;font-size:127px;line-height:1;font-weight:850;font-stretch:108%;letter-spacing:-.025em;white-space:pre}
+.sheet{position:absolute;top:342px;height:118px;box-sizing:border-box;padding:30px 0 0 38px;background:#fff;font-size:54px;line-height:1;white-space:pre}
+.xml{left:64px;width:540px;border:2px solid #14192b30}
+.xon{left:652px;width:484px}
+.xon i{position:absolute;background:#14192b;height:12px;width:34px}
+.l{left:-12px}.r{right:-12px}.top{top:0}.low{bottom:0}
+.xon .up{top:0;width:12px;height:118px}
+h2{margin:0;letter-spacing:-.025em;position:absolute;right:64px;top:62px;padding:22px 26px 24px;background:#1f4fc4;color:#fff;font-size:76px;line-height:1;font-weight:850;font-stretch:108%}
+.n{font-weight:650}.t{color:#0b6a5c}.e{background:#c9d7ff;font-weight:650}
+.heap b{position:absolute;padding:2px 14px 4px;background:#d3defb;border-bottom:3px solid #96abe6;color:#17338c;font-size:31px;line-height:1.35;font-weight:650;white-space:nowrap}
+</style>
+<div class="heap">{{heap}}</div>
+<h1>XML without
+the paperwork.</h1>
+<div class="sheet xml">{{xml}}</div>
+<h2>XON</h2>
+<div class="sheet xon">{{xon}}<i class="l top"></i><i class="l up"></i><i class="l low"></i><i class="r top"></i><i class="r up"></i><i class="r low"></i></div>
+</html>

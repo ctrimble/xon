@@ -1,0 +1,185 @@
+/* Main and second are the two grounds. A mark is on what XON leaves out: the end tags. */
+@font-face{font-family:Inconsolata;src:url(fonts/inconsolata.woff2) format("woff2");font-weight:200 900;font-stretch:50% 200%;font-display:swap}
+@font-face{font-family:"Atkinson Hyperlegible Next";src:url(fonts/atkinson.woff2) format("woff2");font-weight:200 800;font-display:swap}
+:root{color-scheme:light dark;
+--ink:light-dark(#14192b,#e9ecf5);--soft:light-dark(#4e566e,#aab2c8);--white:light-dark(#fff,#13161f);--main:light-dark(#f3f3f0,#1c212e);--on-main:var(--ink);--second:light-dark(#e6e7e4,#272d3d);
+--sheet:light-dark(#fff,#181c27);--line:light-dark(#14192b30,#e9ecf53d);--slip:light-dark(#d3defb,#33457f);--slip-edge:light-dark(#96abe6,#1b2750);--slip-ink:light-dark(#17338c,#dce6ff);
+--mark:light-dark(#d9e3ff,#2c3f7c);--point:light-dark(#f1ecd0,#474126);--point-line:light-dark(#14192b,#e9ecf5);
+--attr:light-dark(#1f4fc4,#9db8ff);--value:light-dark(#6a5200,#dcc27a);--text:light-dark(#0b6a5c,#7fd3c3);--note:light-dark(#5d6478,#a0a8bd);--decl:light-dark(#6a3f9b,#c7adf0);
+--button:light-dark(#1f4fc4,#9db8ff);--button-ink:light-dark(#fff,#0d1430);--main-button:var(--button);--main-button-ink:var(--button-ink);--frame:var(--on-main);
+--code:Inconsolata,ui-monospace,Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--white);color:var(--ink);font:17px/1.55 "Atkinson Hyperlegible Next",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p,ul,ol,dl,dd,pre,figure{margin:0}
+h1,h2,.brand{font-family:var(--code);font-stretch:108%;letter-spacing:-.02em;line-height:1.05;text-wrap:balance}
+h1{font-size:clamp(38px,6vw,76px);font-weight:850;padding-top:clamp(12px,2.6vw,36px)}
+h2{font-size:clamp(30px,4vw,50px);font-weight:800}
+h3{font-size:21px;line-height:1.25;font-weight:700}
+a{color:inherit;text-underline-offset:3px}
+pre,code,textarea{font-family:var(--code);font-variant-ligatures:none}
+pre{font-size:16px;line-height:1.4;overflow-x:auto;tab-size:4}
+p code{font-size:1.06em;font-weight:600}
+:is(a,button,select,input,textarea,pre):focus-visible,.file:focus-within{outline:3px solid var(--text);outline-offset:2px}
+:is(.hero,.folder,.house) :focus-visible{outline-color:currentColor}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.skip{position:absolute;left:16px;top:-80px;z-index:9;padding:10px 16px;background:var(--button);color:var(--button-ink)}
+.skip:focus{top:8px}
+.hero,main>section,footer{padding-inline:max(16px,calc((100% - 1240px)/2),4vw)}
+main>section{padding-block:clamp(48px,7vw,96px)}
+.intro{max-width:64ch;margin-top:14px}
+.button,button,select,.file{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border:2px solid var(--ink);border-radius:0;background:var(--sheet);color:var(--ink);font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
+.button{background:var(--button);border-color:var(--button);color:var(--button-ink)}
+.button:hover{text-decoration:underline}
+.button.quiet{background:none;border-color:currentColor;color:inherit}
+.hero,.folder,main>.house,.tabs [aria-selected=true]{color:var(--on-main);--button:var(--main-button);--button-ink:var(--main-button-ink)}
+
+/* Code */
+.n{font-weight:650}.a{color:var(--attr)}.v{color:var(--value)}.t{color:var(--text)}.c{color:var(--note)}.d{color:var(--decl)}.r{color:var(--decl);font-weight:650}
+.e{background:var(--mark);font-weight:650}
+.el.on{background:var(--point);box-shadow:0 0 0 1px var(--point-line)}
+
+/* The two sheets. The one in XON is held by square brackets. */
+.pair,.panes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 40px;align-items:start}
+.sheet{position:relative;background:var(--sheet);color:var(--ink);border:1px solid var(--line)}
+.sheet .kind{margin:0;display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:10px 18px 0;font:700 17px/1.3 var(--code)}
+.sheet .kind span{font-weight:500;color:var(--soft)}
+.sheet pre{padding:8px 18px 16px}
+.xon.sheet{border:0}
+.xon.sheet::before,.xon.sheet::after{content:"";position:absolute;top:0;bottom:0;width:18px;border:7px solid var(--frame);pointer-events:none}
+.xon.sheet::before{left:-7px;border-right:0}
+.xon.sheet::after{right:-7px;border-left:0}
+
+/* The opening */
+.hero{position:relative;background:var(--main);padding-bottom:20px;overflow:hidden;overflow:clip}
+.hero nav{display:flex;gap:4px 22px;align-items:center;overflow-x:auto;padding-block:8px}
+.hero nav a{flex:none;display:flex;align-items:center;min-height:44px;font-weight:600;text-decoration:none}
+.hero nav a:hover{text-decoration:underline}
+.hero nav .brand{font-size:26px;font-weight:850;margin-right:auto}
+.pitch{display:flex;flex-wrap:wrap;gap:16px 40px;align-items:flex-end;justify-content:space-between;padding-block:16px clamp(20px,2.6vw,34px)}
+.lead{font-size:clamp(21px,2.2vw,27px);line-height:1.3;font-weight:700}
+.actions{flex:none;max-width:100%;display:flex;flex-wrap:wrap;gap:10px}
+.hero .pair{position:relative;z-index:1}
+.heap{position:absolute;left:0;right:0;bottom:52px;height:min(420px,46%)}
+.heap i{position:absolute;padding:1px 9px 2px;background:var(--slip);border-bottom:2px solid var(--slip-edge);color:var(--slip-ink);font:650 17px/1.4 var(--code);white-space:nowrap}
+.heap-note{position:relative;margin-inline:-50vw;margin-top:150px;padding:12px 50vw 0;background:var(--main);font-weight:600}
+
+/* Why */
+.proofs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:44px 56px;margin-top:40px}
+.proofs p{margin-top:8px;max-width:58ch}
+.proofs pre{margin-top:14px;padding:12px 16px;border:1px solid var(--line);background:var(--sheet)}
+.checklist{background:var(--second);padding:clamp(20px,3vw,36px);margin-top:36px}
+.checklist p{max-width:74ch;margin-top:8px}
+.checklist ul{list-style:none;padding:0;margin-top:20px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 32px}
+.checklist li{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-weight:600}
+.checklist li::before{content:"x";content:"x"/"";flex:none;width:24px;height:24px;border:2px solid var(--ink);font:850 24px/15px var(--code);text-align:center}
+.checklist .fine{margin-top:18px}
+.proofs .diff{padding-inline:0}
+.diff>*{display:block;text-decoration:none;padding-inline:16px;width:max-content;min-width:100%}
+.diff del{background:var(--mark)}.diff ins{background:var(--point)}
+
+/* The examples, in a folder with tabs */
+.examples{background:var(--white);padding-top:0!important}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:28px}
+.tabs a{display:flex;align-items:center;min-height:44px;padding:0 15px;background:var(--second);font-weight:600;text-decoration:none}
+.tabs a:hover{text-decoration:underline}
+.tabs [aria-selected=true]{background:var(--main);box-shadow:0 7px 0 var(--main)}
+.folder{background:var(--main);padding:clamp(18px,3vw,36px);margin-top:6px}
+article+article{margin-top:64px}
+.tabbed article{margin:0}
+.about{display:flex;flex-wrap:wrap;gap:20px 48px;align-items:center;justify-content:space-between;margin-bottom:24px}
+.about>div{flex:1 1 380px;max-width:66ch}
+.about h3{font-size:26px}
+.about p{margin-top:6px}
+figure{flex:0 1 340px}
+figure svg{display:block;width:100%;height:auto}
+figure math{font-size:30px;padding:12px 0}
+figure ul{color:var(--ink);background:var(--sheet);padding:12px 16px 12px 34px}
+figcaption{margin-top:6px;font-size:15px;font-weight:600}
+.after{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;margin-top:26px}
+.next{display:flex;align-items:center;min-height:44px;font-weight:600}
+
+/* The converter */
+main>.convert{background:var(--second)}
+.tools{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center;margin:26px 0 18px}
+.tools label{display:flex;align-items:center;gap:10px;font-weight:600}
+.tools select{padding:0 10px;font-size:16px;max-width:100%}
+.check{min-height:44px;cursor:pointer}
+.check input{width:22px;height:22px;margin:0;accent-color:var(--text)}
+.file{position:relative;overflow:hidden}
+.file input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:16px}
+.pane{position:relative;background:var(--sheet);border:2px solid var(--ink)}
+.bar{display:flex;align-items:center;gap:14px;padding:4px 4px 4px 16px;border-bottom:1px solid var(--line)}
+.bar h3{font-family:var(--code)}
+.bar>span{white-space:nowrap;margin-right:auto;color:var(--soft);font-size:15px}
+.bar button{border-color:transparent;background:none;text-decoration:underline;text-underline-offset:3px}
+.edit{position:relative;height:clamp(300px,60vh,620px);overflow:hidden}
+.edit pre,.edit textarea{margin:0;border:0;padding:12px 16px;font:400 16px/22px var(--code);white-space:pre;tab-size:4;letter-spacing:0;text-align:left}
+.edit pre{position:absolute;top:0;left:0;width:max-content;min-width:100%;overflow:visible;pointer-events:none}
+.edit pre span{font-weight:400}
+.edit textarea{position:absolute;inset:0;width:100%;height:100%;resize:none;overflow:auto;border-radius:0;background:transparent;color:transparent;caret-color:var(--ink)}
+.edit textarea:focus-visible{outline-offset:-3px}
+.edit textarea::selection{background:color-mix(in srgb,var(--text) 30%,transparent)}
+.plain textarea{color:var(--ink)}
+.stale pre{opacity:.4}
+.mistake:empty{display:none}
+.mistake{padding:10px 16px;background:var(--ink);color:var(--white);overflow-wrap:anywhere}
+/* Safari on iPhone and iPad adds three pixels beside the text of a textarea. */
+@supports (-webkit-touch-callout:none){.edit textarea{padding-inline:13px}}
+[hidden]{display:none!important}
+
+/* The format */
+table{width:100%;margin:32px 0 22px;border-collapse:collapse}
+th,td{padding:13px 24px 13px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:baseline}
+thead th{font-family:var(--code);font-size:18px;border-bottom:3px solid var(--ink)}
+td:first-child{width:34%;font-weight:600}
+td code{font-size:17px;overflow-wrap:anywhere}
+.rare th{padding-top:34px;font-size:21px}
+
+/* The opinions */
+main>.house{background:var(--main)}
+.house ol{list-style:none;padding:0;margin-top:36px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px 56px}
+.house li{display:flex;flex-direction:column}
+.house li>p{margin-top:6px;max-width:58ch;margin-bottom:14px}
+.house pre{color:var(--ink);background:var(--sheet);padding:12px 16px}
+.house li>:last-child{margin-top:auto}
+.twins{display:grid;gap:10px}
+
+.small-print dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 56px;margin-top:32px}
+dt{font-size:21px;font-weight:700}
+dd{margin-top:4px;max-width:62ch}
+footer{background:light-dark(#14192b,#0b0d13);color:#e9ecf5;padding-block:36px 44px;display:grid;gap:10px}
+footer strong{font:850 26px/1 var(--code);margin-right:14px}
+
+@media (max-width:860px){
+.pair,.panes,.proofs,.house ol,.small-print dl{grid-template-columns:minmax(0,1fr)}
+.checklist ul{grid-template-columns:repeat(2,minmax(0,1fr))}
+.hero nav{gap:4px 18px;margin-inline:-16px;padding-inline:16px}
+.hero nav .brand{margin-right:4px}
+.heap{height:300px}
+.pair{gap:22px;padding-inline:7px}
+.sheet pre{font-size:15px;padding-inline:14px}
+.sheet .kind{padding-inline:14px}
+.folder{margin-inline:-16px;padding-inline:16px}
+.tabs [aria-selected=true]{box-shadow:none}
+figure{flex-basis:300px}
+}
+@media (max-width:640px){
+.checklist ul{grid-template-columns:minmax(0,1fr)}
+thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+tbody tr{display:block;padding:14px 0;border-bottom:1px solid var(--line)}
+td,th,td:first-child{display:block;width:auto;padding:2px 0;border:0}
+td[data-l]{display:grid;grid-template-columns:44px minmax(0,1fr);gap:8px}
+td[data-l]::before{content:attr(data-l);font-weight:600;color:var(--soft)}
+.tabs a{padding:0 12px}
+.tools label:not(.check){flex-wrap:wrap}
+.hero nav{gap:4px 13px;font-size:16px}
+}
+@media (prefers-reduced-motion:no-preference){
+.heap i{animation:drop .7s cubic-bezier(.3,.7,.4,1) backwards;animation-delay:calc(var(--i,0)*9ms)}
+@keyframes drop{from{translate:0 -60vh;opacity:0}}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media print{.heap,.hero nav,.convert{display:none}}

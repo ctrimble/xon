@@ -2,6 +2,8 @@
 
 **More information per byte, but not terse.**
 
+[See it side by side with XML, and convert your own](https://xiantrimble.com/xon/)
+
 XON is a text format for everything an XML document can say, written more like JSON. An element is its
 name, its attributes, and then its children in `[ ]`. Text is always in quotes, and no name is written
 twice.
@@ -49,6 +51,7 @@ The [grammar](spec/GRAMMAR.md#principles) has the exact rule behind each.
 | [java](java) | A SAX reader and writer, and a command line. Needs Java 21 and Maven |
 | [js](js) | The same in one JavaScript module without dependencies, and a page that converts as you type |
 | [tools](tools) | A linter, a language server, a VS Code extension, and XML shown as XON in `git diff` |
+| [site](site) | The [XON site](https://xiantrimble.com/xon/), which goes out again with each change on `develop` |
 
 Each has a README of its own.
 
@@ -77,5 +80,6 @@ the tools have to give the same bytes, and the same mistakes in the same places.
 Copyright 2026 Christian Trimble.
 Licensed under the [Apache License, Version 2.0](LICENSE).
 
-The packages that the parts use have licenses of their own. The VS Code extension has some of them
-built in, and carries their notices in `THIRD-PARTY-NOTICES.txt`.
+The packages that the parts use have licenses of their own, and so do the site's two typefaces. The
+VS Code extension has some of the packages built in, and carries their notices in
+`THIRD-PARTY-NOTICES.txt`.

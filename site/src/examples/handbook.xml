@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<?xml-stylesheet type="text/css" href="handbook.css"?>
+<!DOCTYPE handbook SYSTEM "handbook.dtd" [
+  <!ELEMENT handbook (title, (para | figure)+, appendix)>
+  <!ELEMENT para (#PCDATA | em)*>
+  <!ATTLIST handbook lang CDATA "en">
+  <!ATTLIST figure of ENTITY #REQUIRED>
+
+  <!-- Things that live in other files. -->
+  <!NOTATION jpeg SYSTEM "image/jpeg">
+  <!ENTITY dome SYSTEM "dome.jpg" NDATA jpeg>
+  <!ENTITY safety SYSTEM "safety.xml">
+]>
+<handbook>
+  <title>Looking after the dome</title>
+  <para>Oil the track in spring. <em>Never</em> force the shutter.</para>
+  <figure of="dome"/>
+  <appendix>&safety;</appendix>
+</handbook>

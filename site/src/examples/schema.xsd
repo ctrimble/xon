@@ -1,0 +1,29 @@
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="stars">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="star" type="Star" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:attribute name="night" type="xs:date"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="Star">
+    <xs:sequence>
+      <xs:element name="name" type="xs:string"/>
+      <xs:element name="in" type="Constellation"/>
+      <xs:element name="note" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="id" type="xs:ID" use="required"/>
+    <xs:attribute name="magnitude" type="xs:decimal"/>
+    <xs:attribute name="split" type="xs:decimal"/>
+  </xs:complexType>
+
+  <xs:simpleType name="Constellation">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Cygnus"/>
+      <xs:enumeration value="Lyra"/>
+      <xs:enumeration value="Ursa Major"/>
+    </xs:restriction>
+  </xs:simpleType>
+</xs:schema>

@@ -4,6 +4,8 @@ dist/
 node_modules/
 /js/page/index.html
 /tools/editor/THIRD-PARTY-NOTICES.txt
+/site/site/index.html
+/site/site/xon.js
 *.vsix
 
 # Editors and systems
