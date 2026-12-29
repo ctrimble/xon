@@ -41,7 +41,7 @@ class XonParser {
 
   record Open(
       String uri, String localName, String qName, List<String> prefixes, int line,
-      String indent) {}
+      String indent, boolean startsLine) {}
 
   record Attribute(String name, String value, boolean specified) {}
 
@@ -98,6 +98,7 @@ class XonParser {
   boolean seenRoot;
   boolean seenDoctype;
   boolean inDoctype;
+  private String doctypeIndent;
   boolean undeclaredEntitiesAllowed;
   final Set<String> internalEntities = new HashSet<>();
   final Set<String> externalEntities = new HashSet<>();
@@ -178,7 +179,7 @@ class XonParser {
     if (nextElement != null || c != END && "#?!&".indexOf(c) >= 0
         || XmlChars.isNameStart(peekCodePoint())) {
       if (evidence != null && !open.isEmpty()) {
-        evidence.child(open.element().indent(), space);
+        evidence.child(open.element().indent(), space, open.element().startsLine());
       }
       node(c);
       return true;
@@ -206,6 +207,9 @@ class XonParser {
       case '"' -> {
         String text = string();
         if (!text.isEmpty()) {
+          if (evidence != null) {
+            evidence.child(open.element().indent(), space, false);
+          }
           locate();
           sendText(text);
         }
@@ -283,6 +287,7 @@ class XonParser {
   }
 
   void prolog() throws IOException, SAXException {
+    doctypeIndent = lineIndent.toString();
     next();
     String keyword = ncName("'document' or 'doctype'");
     if (keyword.equals("document")) {
@@ -329,6 +334,9 @@ class XonParser {
   void declarations() throws IOException, SAXException {
     while (true) {
       gap();
+      if (evidence != null && peek() != ']') {
+        evidence.child(doctypeIndent, space, false);
+      }
       if (nextElement != null) {
         throw error("a doctype holds declarations, comments, processing instructions and"
             + " parameter entity references, not '" + nextElement.qName() + "'");
@@ -462,8 +470,8 @@ class XonParser {
           attributeSpaces, name.indent());
     }
     boolean block = opensBlock();
-    startElement(qName, withDefaults(qName, attributes), name.line(),
-        name.startsLine() ? name.indent() : null);
+    startElement(qName, withDefaults(qName, attributes), name.line(), name.indent(),
+        name.startsLine());
     if (!block) {
       endElement();
     }
@@ -536,7 +544,7 @@ class XonParser {
   }
 
   void startElement(String qName, List<Attribute> attributes, int startLine,
-      String indent) throws SAXException {
+      String indent, boolean startsLine) throws SAXException {
     Map<String, String> declared = new LinkedHashMap<>();
     for (Attribute a : attributes) {
       String prefix = NamespaceScopes.declaredPrefix(a.name());
@@ -582,7 +590,8 @@ class XonParser {
         qName,
         out.namespaces() ? List.copyOf(declared.keySet()) : List.of(),
         startLine,
-        indent);
+        indent,
+        startsLine);
     open.push(element);
     for (String prefix : element.prefixes()) {
       content.startPrefixMapping(prefix, declared.get(prefix));

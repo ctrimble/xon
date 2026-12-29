@@ -56,13 +56,34 @@ test('formatting keeps blank lines between nodes, one at a time', () => {
     ['p [ "a"\n\n"b" c ]', 'p [ "ab" c ]\n'], // Strings side by side are one text.
     ['p [ b\n\n""\nc ""\n\n"t" ]', 'p [\n  b\n\n  c\n\n  "t"\n]\n'],
     ['\n\n!document version="1.0"\n\n!doctype a [\n\n # "c"\n\n\n # "d"\n\n]\n\na',
-      '!document version="1.0"\n\n!doctype a [\n  # "c"\n\n  # "d"\n]\n\na\n'],
+      '!document version="1.0"\n\n!doctype a [\n # "c"\n\n # "d"\n]\n\na\n'],
   ];
   for (const [byHand, formatted] of pairs) {
     assert.equal(format(byHand), formatted);
     assert.equal(format(formatted), formatted);
     assert.doesNotMatch(format(byHand, { minified: true }), /\n/);
   }
+});
+
+test('formatting twice changes nothing, however little shows the indentation', () => {
+  // A | is a line break and a > is a tab.
+  for (const row of ['a [|>"t"|]', 'a [ "t" b [ c ] d|>"u"|]', 'a [ "t"|>?p ""|"u" ]',
+    '!doctype a [|>!element a "ANY"|>?p "q"|]|a', 'a [ "t" b [ "u"||>c [ "v" ]|] ]']) {
+    const xon = row.replaceAll('|', '\n').replaceAll('>', '\t');
+    assert.equal(guessXonStyle(xon).indent, '\t', row);
+    assert.equal(guessXonStyle(xon.replaceAll('\t', '')).indent, '  ', row);
+    assert.equal(format(format(xon)), format(xon));
+  }
+  // The usual places settle it on their own.
+  assert.equal(guessXonStyle('a [\n   b\n\t"t"\n\t"u"\n]').indent, '   ');
+});
+
+test('any line break ends a line, so none is indentation', () => {
+  assert.equal(format('a [\n\rb c ]'), 'a [\n  b\n  c\n]\n');
+  assert.equal(format('a [\r\tb\r\tc\r]'), 'a [\n\tb\n\tc\n]\n');
+  assert.equal(toXon('<a>\n\r<b/>\n</a>', { tidy: true }), 'a [\n  b\n]\n');
+  assert.equal(toXon("<a>\r\t<b\r\t  x='1'\r\t  y='2'/>\r</a>", { tidy: true }),
+    'a [\n\tb\n\t  x="1"\n\t  y="2"\n]\n');
 });
 
 test('blank lines survive between indented XML and XON', () => {

@@ -188,3 +188,6 @@ x<a/>
 <a>\n  <b/>\n\n  <c>t<d/>\n\n<e/></c>\n\n  <f xml:space='preserve'>\n\n<g/>\n\n<h/></f>\n</a>
 <a>\n  <b/>&#13;\r\n  <c/>\n&#10;<d/>\n</a>
 <!--a-->\n\n<b>\n<c/>\n\n<c/></b>\n\n<!--d-->
+<a>\n\r<b/>\n</a>
+<a>\r\t<b\r\t  x='1'\r\t  y='2'/>\r</a>
+<a\r x='1'\r y='2'>\r\r <b/>\r\r <c/>\r</a>

@@ -143,8 +143,16 @@ than some width. The width is a setting on both writers: 100, always, never, or 
 
 The command line guesses it from the input, in either format: the width that reproduces the line
 breaks of the most tags, whether the first attribute stays beside the name, and the indentation. No
-evidence means 100. On 5,665 XML files it reproduced the breaks in 99.8% of 119,386 tags, against 62%
+evidence means 100, and an indentation of two spaces. On 5,665 XML files it reproduced the breaks in 99.8% of 119,386 tags, against 62%
 with the default alone. In the 354 files that break any tags, it was 99.2% against 63%.
+
+The indentation is what most children that start a line add to that of their parent, counting only the
+nodes, other than text, whose parent starts a line too. If there are none, an XON file has three more
+places that count: text that starts a line, a node that starts a line where its parent doesn't, and a
+declaration, or any other node, that starts a line inside a DOCTYPE. The indentation of a parent is
+that of the line its name is on. `\r\n` ends a line, and so does a `\r` or `\n` on its own, so
+indentation is only ever spaces and tabs. The writer uses all of these places, so the next guess finds
+the same indentation in what it wrote.
 
 The first tag is written before the last is read, so guessing holds the whole input in memory. In
 code it is off until `Saxes.guessStyle(reader, writer)`, and the guess is the reader property

@@ -110,6 +110,19 @@ final class Vectors {
     RandomDocument.send(seed, xmlWriter);
     xml(xml.toString(), "seed " + seed);
 
+    // Every line break in its own way, in a document that is indented.
+    String lineBreak = List.of("\r", "\n\r", "\r\n", "\r\r").get(random.nextInt(4));
+    xon(plain.toString().replace("\n", lineBreak), "seed " + seed + " line breaks");
+    String indented = null;
+    try {
+      indented = xmlOf(plain.toString(), true, null);
+    } catch (SAXException e) {
+      // Then it has something that this writer refuses, and that is compared above.
+    }
+    if (indented != null) {
+      xml(indented.replace("\n", lineBreak), "seed " + seed + " line breaks");
+    }
+
     for (int i = 0; i < 3; i++) {
       xon(mistake(plain.toString(), random), "seed " + seed + " mistake " + i);
       xon(mistake(messy.toString(), random), "seed " + seed + " messy mistake " + i);

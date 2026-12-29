@@ -69,6 +69,24 @@ test('formatting keeps blank lines between nodes, as one each', async () => {
   assert.deepEqual(await ask('formatting'), []);
 });
 
+test('formatting twice changes nothing, even where only text is left on lines of its own', async () => {
+  await client.open(URI, 'a [ "t"\n      ?p ""\n"u" ]');
+  const once = edited('a [ "t"\n      ?p ""\n"u" ]', await ask('formatting'));
+  assert.equal(once, 'a [ "t" ?p ""\n      "u"\n]\n');
+  await client.open(URI, once);
+  assert.deepEqual(await ask('formatting'), []);
+});
+
+test('a lone carriage return ends a line too, and is no indentation', async () => {
+  // A new line in the result follows the file, so this looks only at what a second format does.
+  for (const text of ['a [\n\rb c ]', 'a [\r  b\r  c\r]\r', 'a [\r\n  b\r\r  c\n\r ]']) {
+    await client.open(URI, text);
+    const once = edited(text, await ask('formatting'));
+    await client.open(URI, once);
+    assert.equal(edited(once, await ask('formatting')), once, JSON.stringify(text));
+  }
+});
+
 test('leaves a broken file as it is', async () => {
   await client.open(URI, 'a [\n b');
   assert.deepEqual(await ask('formatting'), []);

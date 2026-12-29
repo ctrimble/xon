@@ -105,15 +105,10 @@ class LayoutTest {
           ? new RandomGaps(seed, new XonWriter(out, Layout.INDENTED)) : new MessyWriter(seed, out));
       String document = out.toString();
       String formatted = format(document, Layout.INDENTED);
-      String again = format(formatted, Layout.INDENTED);
       String message = "seed " + seed;
       assertEquals(Documents.xonEvents(document), Documents.xonEvents(formatted), message);
       assertEquals(blankLines(document), blankLines(formatted), message);
-      // A messy document can show a style in places that the new layout leaves no trace of.
-      if (XonReader.guess(document).best().equals(XonReader.guess(formatted).best())) {
-        assertEquals(formatted, again, message);
-      }
-      assertEquals(again, format(again, Layout.INDENTED), message);
+      assertEquals(formatted, format(formatted, Layout.INDENTED), message);
 
       // With no blank lines, it is what the writer does when it hears of no spacing at all.
       StringWriter plain = new StringWriter();
@@ -325,6 +320,69 @@ class LayoutTest {
     assertEquals("\t", StyleGuess.ofXml("<a>\n\t<b>\n\t\t<c/>\n\t</b>\n</a>").best().indent());
     assertEquals("    ",
         XonReader.guess("a [\n    b\n    c [\n        d\n    ]\n]").best().indent());
+  }
+
+  /** Places that count only when no others do. A | is a line break and a > is a tab. */
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "a [|>\"t\"|]",
+      "a [ \"t\" b [ c ] d|>\"u\"|]",
+      "!doctype a [|>!element a \"ANY\"|>?p \"q\"|]|a",
+      "a [ \"t\" b [ \"u\"||>c [ \"v\" ]|] ]",
+      "a [ \"t\"|>?p \"\"|\"u\" ]",
+  })
+  void guessesIndentationFromLittle(String row) throws Exception {
+    String xon = row.replace('|', '\n').replace('>', '\t');
+    assertEquals("\t", XonReader.guess(xon).best().indent());
+    assertEquals("  ", XonReader.guess(xon.replace("\t", "")).best().indent());
+    String formatted = format(xon, Layout.INDENTED);
+    assertEquals(formatted, format(formatted, Layout.INDENTED));
+  }
+
+  /** A carriage return ends a line too, so it indents nothing. */
+  @Test
+  void carriageReturnsAreNoIndentation() throws Exception {
+    assertEquals("a [\n  b\n  c\n]\n", format("a [\n\rb c ]", Layout.INDENTED));
+    assertEquals("a [\n\tb\n\tc\n]\n", format("a [\r\tb\r\tc\r]", Layout.INDENTED));
+    assertEquals("a [\n  b\n]\n", toXon("<a>\n\r<b/>\n</a>", true));
+    assertEquals("a [\n\tb\n\t  x=\"1\"\n\t  y=\"2\"\n]\n",
+        toXon("<a>\r\t<b\r\t  x='1'\r\t  y='2'/>\r</a>", true));
+  }
+
+  @Test
+  void usualPlacesSettleTheIndentation() throws Exception {
+    assertEquals("   ",
+        XonReader.guess("a [\n   b\n\t\"t\"\n\t\"u\"\n]").best().indent());
+  }
+
+  /** Going to XML and back settles too, whatever style the document starts with. */
+  @Test
+  void anyStyleSettlesThroughXml() throws Exception {
+    for (long seed = 0; seed < DOCUMENTS; seed++) {
+      StringWriter out = new StringWriter();
+      RandomDocument.send(seed, seed % 2 == 0
+          ? new RandomGaps(seed, new XonWriter(out, Layout.INDENTED)) : new MessyWriter(seed, out));
+      for (boolean tidy : new boolean[] {false, true}) {
+        String xml = toXml(out.toString(), tidy);
+        String xon = toXon(xml, tidy);
+        String nextXml = toXml(xon, tidy);
+        assertEquals(xon, toXon(nextXml, tidy), "seed " + seed);
+        assertEquals(nextXml, toXml(toXon(nextXml, tidy), tidy), "seed " + seed);
+        assertEquals(xon, format(xon, Layout.INDENTED), "seed " + seed);
+      }
+    }
+  }
+
+  private static String toXml(String xon, boolean tidy) throws Exception {
+    StringWriter out = new StringWriter();
+    Saxes.toXml(Documents.text(xon), new XmlWriter(out), tidy);
+    return out.toString();
+  }
+
+  private static String toXon(String xml, boolean tidy) throws Exception {
+    StringWriter out = new StringWriter();
+    Saxes.toXon(Documents.text(xml), new XonWriter(out, Layout.INDENTED), tidy);
+    return out.toString();
   }
 
   @Test

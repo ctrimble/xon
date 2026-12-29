@@ -12,7 +12,8 @@ import java.util.Random;
 final class MessyWriter extends SaxSerializer {
 
   private static final String[] SPACES =
-      {"", " ", "  ", "\n", "\n\n", "\n  ", "\n      ", "\t", "\r\n", "\r\n\t", " \n "};
+      {"", " ", "  ", "\n", "\n\n", "\n  ", "\n      ", "\t", "\r\n", "\r\n\t", " \n ",
+          "\r", "\n\r", "\r    "};
 
   private final Random random;
   private final Writer out;

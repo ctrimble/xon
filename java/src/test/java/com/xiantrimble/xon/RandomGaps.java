@@ -7,7 +7,8 @@ import org.xml.sax.SAXException;
 final class RandomGaps extends NodeListener {
 
   private static final String[] GAPS =
-      {"", " ", "   ", "\n", "\n\n", "\n  ", "\n        ", "\t", "\n\t", "\r\n  ", " \n\n\t "};
+      {"", " ", "   ", "\n", "\n\n", "\n  ", "\n        ", "\t", "\n\t", "\r\n  ", " \n\n\t ",
+          "\r", "\n\r", "\r  ", "\n\r\t", "\r\r", "\r\n\r"};
 
   private final Random random;
 

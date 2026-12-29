@@ -7,7 +7,7 @@ A linter, a language server, a VS Code extension and git diff support for
 ## VS Code
 
 ```
-code --install-extension dist/xon-0.3.1.vsix
+code --install-extension dist/xon-0.3.3.vsix
 ```
 
 ![Mistakes in a file, in the editor](editor-window.png)
@@ -112,7 +112,7 @@ npm test
 npm run build
 ```
 
-`npm test` holds the reader against what the strict Java reader printed for 400 documents, and against
+`npm test` holds the reader against what the strict Java reader printed for 480 documents, and against
 its repairs of 450 broken ones. It cuts files off everywhere, talks to the server as a process of its
 own, colors the samples with VS Code's own engine, and runs `git diff` with the lines above. Where `git`
 is wrapped so that it runs no programs, set `GIT` to the real one.

@@ -26,6 +26,8 @@ final class StyleGuess {
 
   private final List<Tag> tags = new ArrayList<>();
   private final Map<String, Integer> indents = new HashMap<>();
+  /** What less likely places say, for a document that shows its indentation nowhere else. */
+  private final Map<String, Integer> otherIndents = new HashMap<>();
   private final Map<String, Integer> attributeIndents = new HashMap<>();
 
   List<Tag> tags() {
@@ -41,8 +43,8 @@ final class StyleGuess {
     if (attributes.size() < 2) {
       return;
     }
-    long broken = spaces.stream().filter(s -> s.indexOf('\n') >= 0).count();
-    boolean firstBroken = spaces.get(0).indexOf('\n') >= 0;
+    long broken = spaces.stream().filter(StyleGuess::breaksLine).count();
+    boolean firstBroken = breaksLine(spaces.get(0));
     Breaks breaks = broken == 0 ? Breaks.ONE_LINE
         : broken == spaces.size() ? Breaks.OWN_LINES
         : broken == spaces.size() - 1 && !firstBroken ? Breaks.HANGING : Breaks.OTHER;
@@ -55,16 +57,30 @@ final class StyleGuess {
   /**
    * Notes how far a child that starts a line sits from its parent.
    *
-   * @param parentIndent null if the parent doesn't start a line, and so says nothing
+   * <p>The writer indents children in the other places too. They count when nothing else does,
+   * or a document could lose its indentation the next time it is laid out.
+   *
+   * @param parentIndent the whitespace that starts the line the parent is on
+   * @param usual whether the parent starts that line, and the child is a node other than text
    */
-  void child(String parentIndent, String space) {
-    if (parentIndent != null && space.indexOf('\n') >= 0) {
-      vote(indents, parentIndent, space);
+  void child(String parentIndent, String space, boolean usual) {
+    if (breaksLine(space)) {
+      vote(usual ? indents : otherIndents, parentIndent, space);
     }
   }
 
+  private static boolean breaksLine(String space) {
+    return lineBreaks(space).indexOf('\n') >= 0;
+  }
+
+  /** The same with every line break a {@code \n}, as an XML parser makes them. */
+  private static String lineBreaks(String s) {
+    return s.indexOf('\r') < 0 ? s : s.replace("\r\n", "\n").replace('\r', '\n');
+  }
+
   private static void vote(Map<String, Integer> votes, String outer, String space) {
-    String inner = space.substring(space.lastIndexOf('\n') + 1);
+    String lines = lineBreaks(space);
+    String inner = lines.substring(lines.lastIndexOf('\n') + 1);
     if (inner.startsWith(outer) && inner.length() > outer.length()) {
       votes.merge(inner.substring(outer.length()), 1, Integer::sum);
     }
@@ -80,7 +96,7 @@ final class StyleGuess {
     long own = tags.stream().filter(t -> t.breaks() == Breaks.OWN_LINES).count();
     long hanging = tags.stream().filter(t -> t.breaks() == Breaks.HANGING).count();
     boolean hang = hanging > own;
-    String indent = winner(indents, Style.DEFAULT.indent());
+    String indent = winner(indents.isEmpty() ? otherIndents : indents, Style.DEFAULT.indent());
     return new Style(indent, width(hang ? Breaks.HANGING : Breaks.OWN_LINES), hang,
         winner(attributeIndents, indent + indent));
   }
@@ -142,6 +158,7 @@ final class StyleGuess {
     int i = 0;
     int start;
     xml = xml.startsWith("\uFEFF") ? xml.substring(1) : xml; // A byte order mark indents nothing.
+    xml = lineBreaks(xml);
     while ((start = xml.indexOf('<', i)) >= 0) {
       if (!open.isEmpty()) {
         open.element().text(xml.substring(i, start));
@@ -164,7 +181,8 @@ final class StyleGuess {
           if (!closed.hasText && !open.isEmpty()) {
             open.element().children.addAll(closed.children);
           } else if (!closed.hasText) {
-            closed.children.forEach(child -> guess.child(child[0], child[1]));
+            closed.children.stream().filter(child -> child[0] != null)
+                .forEach(child -> guess.child(child[0], child[1], true));
           }
         }
         i = after(xml, ">", i);
@@ -262,9 +280,7 @@ final class StyleGuess {
       char c = value.charAt(i);
       int end = c == '&' ? value.indexOf(';', i) : -1;
       if (end < 0) {
-        if (c != '\r' || !value.startsWith("\n", i + 1)) {
-          s.append(XmlChars.isWhitespace(c) ? ' ' : c);
-        }
+        s.append(XmlChars.isWhitespace(c) ? ' ' : c);
         continue;
       }
       String name = value.substring(i + 1, end);

@@ -1,6 +1,6 @@
 {
   "name": "xon-tools",
-  "version": "0.3.1",
+  "version": "0.3.3",
   "description": "A linter, a language server, a VS Code extension and git diff support for XON.",
   "private": true,
   "license": "UNLICENSED",

@@ -26,13 +26,13 @@ import org.xml.sax.SAXParseException;
  * tools to match. It uses the Java project's own test classes, so it sits in their
  * package. See the README for how to run it.
  *
- *   random FROM TO [full]   random documents, laid out well, badly, and with mistakes put in
+ *   random FROM TO [full]   random documents, laid out well, badly, with odd line breaks, and with mistakes
  *   given FILE [full]       documents from a file, one to a line, with \n for a line break
  */
 final class Vectors {
 
   private static final String[] MISTAKES = {"{", "}", "\"", "\\", " ", "\n", "=", "!", "%", "&", ";",
-      "<", ">", "/", "#", "x", ":", ",", "[", "]", "-", "--", "?", "?>", "'", "\r", "\r\n", "\t", "\u0000",
+      "<", ">", "/", "#", "x", ":", ",", "[", "]", "-", "--", "?", "?>", "'", "\r", "\r\n", "\n\r", "\t", "\u0000",
       "\u0001", "\u0085", "\u2028", "\ufffe", "\ufeff", "\\u0041", "\\ud83d", "\\n", "\\b", "&lt;", "&#1;",
       "&#x41;", "&ext;", "&int;", "[ &ext ]", "# \"c\"", "a", "&ext", "x=", "p:y", " a=\"1\"", "xmlns=\"\"", "xmlns:p=\"\"",
       "]]>", "<!--", "-->", "<a>", "</a>", "\u00e9", "\u4e2d", "\n\n", "\r\r ", "\n\n\"\\n\"\n", "\n\n\"\"\n\n", "\n \n # \"c\"", "(", ")", "|", "*"};
@@ -83,11 +83,24 @@ final class Vectors {
     StringWriter messy = new StringWriter();
     RandomDocument.send(seed, new MessyWriter(seed, messy));
     xon(messy.toString(), "seed " + seed + " messy");
+    xon(breaks(messy.toString(), random), "seed " + seed + " line breaks");
+    xon(breaks(plain.toString(), random), "seed " + seed + " plain line breaks");
 
     for (int i = 0; i < 6; i++) {
       xon(mistake(plain.toString(), random), "seed " + seed + " mistake " + i);
       xon(mistake(messy.toString(), random), "seed " + seed + " messy mistake " + i);
     }
+  }
+
+  /** The document with other line breaks, all of one kind or each of its own. */
+  private static String breaks(String document, Random random) {
+    String[] kinds = {"\r", "\n", "\r\n", "\n\r"};
+    int all = random.nextInt(kinds.length + 1);
+    StringBuilder s = new StringBuilder();
+    for (char c : document.replace("\r\n", "\n").toCharArray()) {
+      s.append(c == '\n' ? kinds[all < kinds.length ? all : random.nextInt(kinds.length)] : c);
+    }
+    return s.toString();
   }
 
   private static Style style(Random random) {

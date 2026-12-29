@@ -45,7 +45,9 @@ export class MarkupError extends Error {
 const code = (c) => c.charCodeAt(0);
 const isSpace = (c) => c === 0x20 || c === 0x0a || c === 0x09 || c === 0x0d;
 const isBlank = (s) => /^[ \t\r\n]*$/.test(s);
-const hasBlankLine = (space) => (space.match(/\r\n?|\n/g)?.length ?? 0) > 1;
+/** The same with every line break a \n, as an XML parser makes them. */
+const lineBreaks = (s) => (s.includes('\r') ? s.replace(/\r\n?/g, '\n') : s);
+const hasBlankLine = (space) => /\n[^]*\n/.test(lineBreaks(space));
 const isHigh = (c) => c >= 0xd800 && c <= 0xdbff;
 const isLow = (c) => c >= 0xdc00 && c <= 0xdfff;
 const hex = (c) => 'U+' + c.toString(16).toUpperCase().padStart(4, '0');
@@ -367,14 +369,15 @@ class StyleEvidence {
   constructor() {
     this.tags = [];
     this.indents = new Map();
+    this.otherIndents = new Map(); // what less likely places say, for when no others do
     this.attributeIndents = new Map();
   }
 
   /** spaces: the whitespace before each attribute. lineIndent: what starts the tag's line. */
   tag(name, attributes, spaces, lineIndent) {
     if (attributes.length < 2) return;
-    const broken = spaces.filter((s) => s.includes('\n')).length;
-    const firstBroken = spaces[0].includes('\n');
+    const broken = spaces.filter(breaksLine).length;
+    const firstBroken = breaksLine(spaces[0]);
     const breaks = broken === 0 ? 'one-line'
       : broken === spaces.length ? 'own-lines'
       : broken === spaces.length - 1 && !firstBroken ? 'hanging' : 'other';
@@ -382,15 +385,21 @@ class StyleEvidence {
     if (breaks === 'own-lines') vote(this.attributeIndents, lineIndent, spaces[0]);
   }
 
-  /** Notes how far a child that starts a line sits from a parent that starts one too. */
-  child(parentIndent, space) {
-    if (parentIndent !== null && space.includes('\n')) vote(this.indents, parentIndent, space);
+  /**
+   * Notes how far a child that starts a line sits from the start of its parent's line. Usually the
+   * parent starts that line, and the child is a node other than text. The writer indents children in
+   * other places too. They count when nothing else does, or a document could lose its indentation the
+   * next time it is laid out.
+   */
+  child(parentIndent, space, usual) {
+    if (breaksLine(space)) vote(usual ? this.indents : this.otherIndents, parentIndent, space);
   }
 
   best() {
     const count = (breaks) => this.tags.filter((t) => t.breaks === breaks).length;
     const hanging = count('hanging') > count('own-lines');
-    const indent = winner(this.indents, DEFAULT_STYLE.indent);
+    const indent = winner(
+      this.indents.size > 0 ? this.indents : this.otherIndents, DEFAULT_STYLE.indent);
     return {
       indent,
       attributeWidth: this.width(hanging ? 'hanging' : 'own-lines'),
@@ -428,8 +437,10 @@ class StyleEvidence {
   }
 }
 
+const breaksLine = (space) => /[\r\n]/.test(space);
+
 function vote(votes, outer, space) {
-  const inner = space.slice(space.lastIndexOf('\n') + 1);
+  const inner = space.slice(Math.max(space.lastIndexOf('\n'), space.lastIndexOf('\r')) + 1);
   if (inner.startsWith(outer) && inner.length > outer.length) {
     const added = inner.slice(outer.length);
     votes.set(added, (votes.get(added) ?? 0) + 1);
@@ -457,6 +468,7 @@ export function guessXonStyle(text) {
 
 /** The style that an XML document is laid out in. It reads tags leniently, mistakes and all. */
 export function guessXmlStyle(xml) {
+  xml = lineBreaks(xml);
   const evidence = new StyleEvidence();
   const open = [];
   const text = (element, s) => {
@@ -491,7 +503,9 @@ export function guessXmlStyle(xml) {
           const outer = open[open.length - 1].children;
           for (const child of closed.children) outer.push(child);
         } else {
-          for (const child of closed.children) evidence.child(...child);
+          for (const [indent, space] of closed.children) {
+            if (indent !== null) evidence.child(indent, space, true);
+          }
         }
       }
       i = after('>', i);
@@ -574,7 +588,7 @@ const PREDEFINED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
 /** Line breaks and tabs in an attribute are spaces to a parser. Other entities stay as text. */
 function unescaped(value) {
-  return value.replace(/\r\n|[\t\r\n]|&([^;]*);/g, (match, name) => {
+  return value.replace(/[\t\n]|&([^;]*);/g, (match, name) => {
     if (name === undefined) return ' ';
     if (Object.hasOwn(PREDEFINED, name)) return PREDEFINED[name];
     const c = /^#x[0-9a-f]+$/i.test(name) ? parseInt(name.slice(2), 16)
@@ -706,7 +720,7 @@ class Reader {
    * Reports an element. The attributes are [{ name, value }], and get the ones that the doctype
    * declares a default for and the element leaves out.
    */
-  startElement(qName, attributes, startOffset, indent) {
+  startElement(qName, attributes, startOffset, indent, startsLine) {
     const types = this.attributeTypes.get(qName);
     if (types) {
       const present = new Set(attributes.map((a) => a.name));
@@ -750,7 +764,7 @@ class Reader {
     const uri = this.resolve(colon < 0 ? '' : qName.slice(0, colon));
     const localName = qName.slice(colon + 1);
     const prefixes = [...declared.keys()];
-    this.open.push({ uri, localName, qName, prefixes, startOffset, indent });
+    this.open.push({ uri, localName, qName, prefixes, startOffset, indent, startsLine });
     for (const [prefix, bound] of declared) this.send('startPrefixMapping', prefix, bound);
     this.send('startElement', uri, localName, qName, reported);
   }
@@ -863,7 +877,7 @@ class XonReader extends Reader {
     const parent = this.open[this.open.length - 1];
     if (this.nextElement || shown === '#' || shown === '?' || shown === '!' || shown === '&'
       || this.atName()) {
-      if (this.evidence && parent) this.evidence.child(parent.indent, this.space);
+      if (parent) this.evidence?.child(parent.indent, this.space, parent.startsLine);
       this.node(shown);
       return true;
     }
@@ -885,7 +899,10 @@ class XonReader extends Reader {
     }
     if (c === QUOTE) {
       const text = this.string();
-      if (text !== '') this.send('characters', text);
+      if (text !== '') {
+        this.evidence?.child(parent.indent, this.space, false);
+        this.send('characters', text);
+      }
     } else if (c === CLOSE) {
       this.pos++;
       this.endElement();
@@ -955,6 +972,7 @@ class XonReader extends Reader {
   }
 
   prolog() {
+    if (this.evidence) this.doctypeIndent = this.indentAt(this.pos);
     this.pos++;
     const keyword = this.ncName("'document' or 'doctype'");
     if (keyword === 'document') {
@@ -998,6 +1016,7 @@ class XonReader extends Reader {
   declarations() {
     while (true) {
       this.gap();
+      if (this.peek() !== CLOSE) this.evidence?.child(this.doctypeIndent, this.space, false);
       if (this.nextElement) {
         throw this.error('a doctype holds declarations, comments, processing instructions and'
           + ` parameter entity references, not '${this.nextElement.qName}'`);
@@ -1104,15 +1123,19 @@ class XonReader extends Reader {
     const attributes = this.attributes(name.after, end);
     let indent = null;
     if (this.evidence) {
-      let i = lineStart;
-      while (i < start && isSpace(this.text.charCodeAt(i))) i++;
-      const lineIndent = this.text.slice(lineStart, i);
-      this.evidence.tag(qName, attributes, this.attributeSpaces, lineIndent);
-      if (i === start) indent = lineIndent;
+      indent = this.indentAt(start, lineStart);
+      this.evidence.tag(qName, attributes, this.attributeSpaces, indent);
     }
     const block = this.opensBlock();
-    this.startElement(qName, attributes, start, indent);
+    this.startElement(qName, attributes, start, indent, indent?.length === start - lineStart);
     if (!block) this.endElement();
+  }
+
+  /** The whitespace that starts the line up to here. */
+  indentAt(offset, lineStart = this.lineStart) {
+    let i = lineStart;
+    while (i < offset && isSpace(this.text.charCodeAt(i))) i++;
+    return this.text.slice(lineStart, i);
   }
 
   /** A name, where it stands, and the whitespace after it. */

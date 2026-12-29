@@ -84,6 +84,7 @@ export function compare({ kind, name, input, results }) {
 
 const through = {
   'xon, xon': (d) => xon.copy(d),
+  'xon, formatted': (d) => xon.format(d),
   'xon, minified': (d) => xon.copy(d, { minified: true }),
   'xon, XML, xon': (d) => xon.toXon(xon.toXml(d)),
   'xon, tidy XML, xon': (d) => xon.toXon(xon.toXml(d, { tidy: true }), { tidy: true }),

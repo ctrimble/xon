@@ -61,8 +61,8 @@ do the same with events. A DOM keeps attribute order. `lost` lists what it has n
 
 ## Where it differs from the Java version
 
-Compared on 360,000 random documents (three quarters of them with mistakes put in, to compare the
-line, column and wording as well), 385 awkward ones, and 7,604 real XML files. What each makes of XON
+Compared on 600,000 random documents (most of them with mistakes put in, to compare the
+line, column and wording as well), 396 awkward ones, and 7,604 real XML files. What each makes of XON
 is the same. This is what differs in reading and writing XML:
 
 - **Names.** Xerces goes by the letters that XML allowed in names until 2008. This goes by today's
@@ -88,7 +88,7 @@ java -cp "$CP:/tmp/vectors" Transform samples/reading-list.xsl.xon samples/readi
 
 ## Tests
 
-`npm test` needs Node 20 or later. It checks 865 documents against what Java printed for them, takes
+`npm test` needs Node 20 or later. It checks 956 documents against what Java printed for them, takes
 them round each loop five times, and tries the DOM if `jsdom` is installed.
 
 For more, have the Java project print what it makes of random documents, or of your files:

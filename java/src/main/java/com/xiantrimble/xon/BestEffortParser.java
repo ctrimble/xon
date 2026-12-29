@@ -437,7 +437,7 @@ final class BestEffortParser extends XonParser {
       }
     }
     scopes.pop();
-    startElement(qName, attributes, name.line(), null);
+    startElement(qName, attributes, name.line(), name.indent(), name.startsLine());
   }
 
   private void declare(String qName, Name at, List<Attribute> attributes,
