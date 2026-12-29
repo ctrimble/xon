@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>XON: XML Object Notation</title>
-<meta name="claude:search" content="XON, XML Object Notation: more information per byte, but not terse. A live converter between XML and XON, a text format where an element is its name, its attributes and then its children in square brackets, with text in quotes. Type or paste on either side and the other side follows, with mistakes shown by line and column. Below it are the sizes, a count of the eleven XML Information Set items, and what a round trip or a browser DOM would lose. Two code panes on a stone background with brick red accents. Also: XML to JSON-like converter, XON playground, XML in braces.">
+<meta name="claude:search" content="XON, XML Object Notation: more information per byte, but not terse. A live converter between XML and XON, a text format where an element is its name, its attributes and then its children in square brackets, with text in quotes and comments as in C. Type or paste on either side and the other side follows, with mistakes shown by line and column. Below it are the sizes, a count of the eleven XML Information Set items, and what a round trip or a browser DOM would lose. Two code panes on a stone background with brick red accents. Also: XML to JSON-like converter, XON playground, XML in braces.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap">
@@ -125,7 +125,7 @@ footer{max-width:1400px;margin:auto;padding:0 max(16px,2.5vw) 32px;color:var(--s
     <section><h2>The eleven kinds of item in the XML Information Set</h2><ul class="items" id="items"></ul></section>
   </div>
 </main>
-<footer>XON is an experiment, at version 0.3. This page runs the same JavaScript module that runs in Node.</footer>
+<footer>XON is an experiment, at version 0.4. This page runs the same JavaScript module that runs in Node.</footer>
 <script type="module">
 /*MODULE*/
 
@@ -197,16 +197,17 @@ footer{max-width:1400px;margin:auto;padding:0 max(16px,2.5vw) 32px;color:var(--s
     ['value', /\s+/y, null],
     ['value', /"(?:[^"\\]|\\[^])*"?/y, 'u', 'out'],
     ['value', /(?=[^\s"])/y, null, 'out'],
-    ['note', /\s+/y, null],
-    ['note', /"(?:[^"\\]|\\[^])*"?/y, 'em', 'out'],
-    ['note', /(?=[^\s"])/y, null, 'out'],
+    ['data', /\s+/y, null],
+    ['data', /"(?:[^"\\]|\\[^])*"?/y, 'em', 'out'],
+    ['data', /(?=[^\s"])/y, null, 'out'],
     ['out', /\s+/y, null],
+    ['out', /\/\*[^]*?(?:\*\/|$)|\/\/[^\r\n]*/y, 'em'],
     ['out', /"(?:[^"\\]|\\[^])*"?/y, 's'],
-    ['out', /#|\?[^\s"[\]=#?!&]*/y, 'em', 'note'],
-    ['out', /&[^\s"[\]=#?!&]*/y, 'i'],
+    ['out', /\?[^\s"[\]=/?!&]*/y, 'em', 'data'],
+    ['out', /&[^\s"[\]=/?!&]*/y, 'i'],
     ['out', /=/y, null, 'value'],
-    ['out', /[^\s"[\]=#?!&]+(?=\s*=)/y, 'i'],
-    ['out', /[[\]]|!?[^\s"[\]=#?!&]+/y, 'b'],
+    ['out', /[^\s"[\]=/?!&]+(?=\s*=)/y, 'i'],
+    ['out', /[[\]]|!?[^\s"[\]=/?!&]+/y, 'b'],
   ];
 
   function paint(side) {
@@ -376,9 +377,19 @@ footer{max-width:1400px;margin:auto;padding:0 max(16px,2.5vw) 32px;color:var(--s
 
   function changesFromXon(xon, xml, { tidy, attributes }) {
     const found = [];
-    if (toXon(xml, { tidy, attributes }) !== xon) {
-      found.push('Your own spacing between nodes stays on this side, as in XML it would be text.'
-        + (tidy ? ' Only blank lines inside the root element go along.' : ''));
+    const back = toXon(xml, { tidy, attributes });
+    if (back !== xon) {
+      const lineComments = xon.match(/"(?:[^"\\]|\\[^])*"|\/\*[^]*?\*\/|\/\/[^\r\n]*/g)
+        ?.filter((token) => token.startsWith('//')).length ?? 0;
+      if (lineComments > 0) {
+        found.push(`${plural(lineComments, 'comment')} after // would come back between /* and */.`);
+      }
+      if (copy(xon, { attributes }) !== back) {
+        found.push('Your own spacing between nodes stays on this side, as in XML it would be text.'
+          + (tidy ? ' Only blank lines inside the root element go along.' : ''));
+      } else if (lineComments === 0) {
+        found.push('Only spelling: spacing before a [, or how a character is escaped.');
+      }
     }
     if (tidy && /\n[ \t]*</.test(xml)) found.push('The XML is indented for reading.');
     const encoding = /^<\?xml[^>]*encoding="([^"]*)"/.exec(xml)?.[1];
@@ -609,7 +620,11 @@ footer{max-width:1400px;margin:auto;padding:0 max(16px,2.5vw) 32px;color:var(--s
       $('minified').checked = was.minified;
       $('sample').value = SAMPLES.some((s) => s.title === was.sample) ? was.sample : '';
       $('width-label').hidden = was.attributes !== 'width';
-      load(was.source === 'xon' ? 'xon' : 'xml', was.text);
+      // A sample kept from before version 0.4 still has comments after a #.
+      const old = was.source === 'xon' && /^\s*# "/m.test(was.text)
+        && SAMPLES.find((s) => s.title === was.sample);
+      if (old) load(old.side, old.text);
+      else load(was.source === 'xon' ? 'xon' : 'xml', was.text);
     } else {
       $('sample').value = SAMPLES[0].title;
       load(SAMPLES[0].side, SAMPLES[0].text);

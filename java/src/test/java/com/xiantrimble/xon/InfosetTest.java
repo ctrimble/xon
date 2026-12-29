@@ -18,7 +18,7 @@ class InfosetTest {
 
   @ParameterizedTest(name = "{0}")
   @CsvSource(delimiter = '~', quoteCharacter = '`', textBlock = """
-      document: children ~ <!--c--><?p?><a/> ~ #"c"?p"" a ~ comment | c
+      document: children ~ <!--c--><?p?><a/> ~ /*c*/?p"" a ~ comment | c
       document: version ~ <?xml version="1.1"?><a/> ~ !document version="1.1" a ~ document | 1.1 | null | null
       document: no version ~ <a/> ~ a ~ element |  | a | a | prefixes {}
       document: encoding ~ <?xml version="1.0" encoding="US-ASCII"?><a/> ~ !document version="1.0" encoding="US-ASCII" a ~ document | 1.0 | US-ASCII | null
@@ -36,7 +36,8 @@ class InfosetTest {
       entity reference: name, system identifier, public identifier ~ <!DOCTYPE a [<!ENTITY e PUBLIC "p" "s">]><a>&e;</a> ~ !doctype a[!entity e public="p" system="s"]a[&e] ~ external entity | e | p | s
       character: character code ~ <a>&#x1F600;&lt;</a> ~ a["\ud83d\ude00<"] ~ text \ud83d\ude00<
       character: element content whitespace ~ <!DOCTYPE a [<!ELEMENT a (b)>]><a> <b/></a> ~ !doctype a[!element a"(b)"]a[" "b] ~ element declaration | a | (b)
-      comment: content ~ <a><!-- c --></a> ~ a[#" c "] ~ comment |  c\u0020
+      comment: the end of a comment ~ <a><!--*/ *\\/ /* " // \\--></a> ~ a[/**\\/ *\\\\/ /* " // \\*/] ~ comment | */ *\\/ /* " // \\
+      comment: content ~ <a><!-- c --></a> ~ a[/* c */] ~ comment |  c\u0020
       doctype: system identifier, public identifier ~ <!DOCTYPE a PUBLIC "p" "s"><a/> ~ !doctype a public="p" system="s" a ~ doctype | a | p | s
       doctype: children ~ <!DOCTYPE a [<?p c?>]><a/> ~ !doctype a[?p"c"]a ~ instruction | p | c
       unparsed entity: name, identifiers, notation name ~ <!DOCTYPE a [<!NOTATION n SYSTEM "m"><!ENTITY e PUBLIC "p" "s" NDATA n>]><a/> ~ !doctype a[!notation n system="m"!entity e public="p" system="s" notation="n"]a ~ unparsed entity | e | p | s | n

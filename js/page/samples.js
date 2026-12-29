@@ -101,13 +101,13 @@ Then it stopped.</p>
     text: `recipe name="Pancakes" serves="4" [
 
   need [ flour [ "250 g" ]   milk [ "500 ml" ]
-         eggs [ "2" ]        salt [ "a pinch" ] ]
+         eggs [ "2" ]        salt [ "a pinch" ] ]   // weigh the flour
 
   do [ mix [ "everything until smooth" ]
        rest [ "20 minutes" ]
        fry [ "until " b [ "golden" ] " on both sides" ] ]
 
-  # " Change a line above. The others stay where you put them. "
+  /* Change a line above. The others stay where you put them. */
 ]
 `,
   },

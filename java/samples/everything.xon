@@ -1,5 +1,5 @@
 !document version="1.0" encoding="UTF-8"
-# " before the doctype "
+/* before the doctype */
 !doctype book system="book.dtd" [
   !element book "(title,para+)"
   !element para "(#PCDATA|em|img)*"
@@ -12,12 +12,12 @@
   !entity company "Acme &amp; &quot;Sons&quot; 100%"
   !entity chapter2 system="chapter2.xml"
   ?editor "keep-open"
-  # " inside the doctype "
+  /* inside the doctype */
 ]
 ?xml-stylesheet "type=\"text/xsl\" href=\"book.xsl\""
 book z="1" xmlns:x="urn:x" id="b1" a="2" xmlns="urn:book" x:m="3" [ "\n  "
   title [ "Braces < brackets" ] "\n  "
-  para [ "Hello " em [ "world" ] "! From Acme & \"Sons\" 100%. " # " **/*.java "
+  para [ "Hello " em [ "world" ] "! From Acme & \"Sons\" 100%. " /* **\/*.java */
     " She said \"C:\\dir\"\r<raw/>"
   ] "\n  "
   &chapter2 "\n  "

@@ -4,7 +4,8 @@
  * reader's BestEffortParser and Placement do the same, so a change here belongs there too. mend.js
  * makes the small repairs, and calls on this.
  */
-import { isNamePart, isNameStart, isSpace } from './chars.js';
+import { isSpace } from './chars.js';
+import { isComment, lineEnd, nameEnd, ncNameEnd, skipSpace, spansLines } from './ahead.js';
 
 /** How far to read ahead when it isn't clear where a string ends. */
 const READ_AHEAD = 65536;
@@ -19,47 +20,8 @@ const STRUCTURE = new RegExp(`(?:${SPACE}*\\])*${SPACE}+${NAME}${SPACE}*[=\\[]${
 const MORE_STRUCTURE =
   new RegExp(`(?:${SPACE}*\\])*${SPACE}+${NAME}${SPACE}+${NAME}${SPACE}*=${SPACE}*$`);
 
-const isBreak = (c) => c === '\n' || c === '\r';
 
 // ------------------------------------------------------------------------------------- Text ahead
-
-export function skipSpace(text, i) {
-  while (isSpace(text.charCodeAt(i))) i++;
-  return i;
-}
-
-function ncNameEnd(text, i) {
-  let c = text.codePointAt(i);
-  if (c === undefined || !isNameStart(c)) return i;
-  while (c !== undefined && isNamePart(c)) {
-    i += c > 0xffff ? 2 : 1;
-    c = text.codePointAt(i);
-  }
-  return i;
-}
-
-/** Where the qualified name here ends, or the same place if there is none. */
-function nameEnd(text, i) {
-  const end = ncNameEnd(text, i);
-  if (end === i || text[end] !== ':') return end;
-  const local = ncNameEnd(text, end + 1);
-  return local > end + 1 ? local : end;
-}
-
-/** Whether there is an attribute here, after any whitespace. */
-export function isAttribute(text, i) {
-  const start = skipSpace(text, i);
-  const end = nameEnd(text, start);
-  return end > start && text[skipSpace(text, end)] === '=';
-}
-
-/** Whether the character starts nothing at all. */
-export const isStray = (c) => c !== undefined && !' \t\r\n"[]{}#?!&'.includes(c);
-
-export function spansLines(text, from, to) {
-  for (let i = from; i < to; i++) if (isBreak(text[i])) return true;
-  return false;
-}
 
 /** The quote that closes the string that opens here, or -1. */
 function closing(text, open) {
@@ -70,19 +32,36 @@ function closing(text, open) {
   return -1;
 }
 
-/** The end of the line, less whitespace and the brackets that were meant to come after it. */
-export function lineEnd(text, from) {
-  let end = from;
-  let opened = false;
-  while (end < text.length && !isBreak(text[end])) {
-    opened ||= text[end] === '[';
-    end++;
-  }
+/**
+ * The end of the line, less whitespace and the brackets that were meant to come after it, and less a
+ * comment at the end of the line if `ahead` is given to find it.
+ */
+export function contentEnd(text, from, ahead = null) {
+  let end = ahead ? lastComment(text, from, ahead) : lineEnd(text, from);
+  let opened = text.slice(from, end).includes('[');
   while (end > from) {
     const last = text[end - 1];
     if (last === '[') opened = text.slice(from, end - 1).includes('[');
     else if (!isSpace(last.charCodeAt(0)) && (last !== ']' || opened)) break;
     end--;
+  }
+  return end;
+}
+
+/**
+ * Where the line ends, or where the last thing on it starts if that is a comment, after space or a
+ * bracket.
+ */
+function lastComment(text, from, ahead) {
+  const end = lineEnd(text, from);
+  let checked = from; // A comment that opens before this ends where one did that isn't the last.
+  for (let i = text.indexOf('/', from); i >= 0 && i < end; i = text.indexOf('/', i + 1)) {
+    if (!isComment(text, i) || !' \t\r\n[]'.includes(text[i - 1])) continue;
+    if (text[i + 1] === '/') return i;
+    const close = i >= checked ? ahead.commentEnd(i) : -1;
+    if (close < 0) continue;
+    checked = close;
+    if (close <= end && /^[ \t]*$/.test(text.slice(close, end))) return i;
   }
   return end;
 }
@@ -96,7 +75,7 @@ export function bareValueEnd(text, i) {
   while (word < text.length && !' \t\r\n"[]{}='.includes(text[word])) word++;
   if (word === i || (word === i + 1 && '#?!&'.includes(text[i]))) return -1;
   let quote = word;
-  while (quote < text.length && !isBreak(text[quote]) && text[quote] !== '"'
+  while (quote < text.length && text[quote] !== '\n' && text[quote] !== '\r' && text[quote] !== '"'
     && quote - word < STRING_END) quote++;
   if (text[quote] === '"') {
     const after = text[quote + 1];
@@ -112,8 +91,9 @@ export function bareValueEnd(text, i) {
 
 /** Finds where strings end. What a string is, 'text', 'attribute' or 'value', settles what may follow. */
 export class Quotes {
-  constructor(text) {
-    this.text = text;
+  constructor(ahead) {
+    this.text = ahead.text;
+    this.ahead = ahead;
     /** Reading ahead has found nothing wrong up to here, so the strings up to here stand. */
     this.clean = 0;
     /** Where reading ahead found something wrong, which is still to come. */
@@ -163,7 +143,8 @@ export class Quotes {
     const end = close < 0 ? text.length : close;
     const from = Math.max(start + 1, end - STRING_END);
     const tail = text.slice(from, end);
-    const found = close < 0 || spansLines(text, start, close) ? [lineEnd(text, start + 1)] : [];
+    const found = close < 0 || spansLines(text, start, close)
+      ? [contentEnd(text, start + 1, this.ahead)] : [];
     for (const structure of [BRACKETS, STRUCTURE, MORE_STRUCTURE]) {
       const match = structure.exec(tail);
       if (match) found.push(from + match.index);
@@ -230,9 +211,13 @@ export class Quotes {
           i = attributesMayFollow ? i + 1 : -1;
         } else if (c === ']') {
           i++;
+        } else if (c === '/') {
+          i = isComment(text, i) ? this.ahead.commentEnd(i) : -1;
         } else if (c === '#') {
-          i = stringEnd(skipSpace(text, i + 1));
-          afterValue = true;
+          // What an old comment is read as.
+          const value = skipSpace(text, i + 1);
+          if (!toDoubt) i = -1;
+          else i = text[value] === '"' ? stringEnd(value) : lineEnd(text, i);
         } else if (c === '?') {
           const end = ncNameEnd(text, i + 1);
           i = end > i + 1 ? stringEnd(skipSpace(text, end)) : -1;
@@ -244,7 +229,8 @@ export class Quotes {
         declaration = false;
       }
       if (i < 0) return token;
-      if (toDoubt && text[i - 1] === '"') {
+      const holdsString = c !== '/' && (c !== '#' || text[skipSpace(text, token + 1)] === '"');
+      if (toDoubt && holdsString && text[i - 1] === '"') {
         const open = text.indexOf('"', token);
         if (this.isDoubtful(open, i - 1)) return i;
       }

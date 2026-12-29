@@ -7,7 +7,7 @@
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { copy, format, MarkupError } from '../../js/xon.js';
-import { elementNames, folds, outline } from './features.js';
+import { elementNames, folds, outline, toggleComment } from './features.js';
 import { configurationFor, lint } from './lint.js';
 import { parse } from './parse.js';
 import { fixed, prefixAt, renamePrefix } from './rename.js';
@@ -51,6 +51,8 @@ export class Server {
       'textDocument/foldingRange': (p) => folds(this.tree(p)).map((f) => ({
         startLine: f.startLine, endLine: f.endLine, ...(f.comment && { kind: 'comment' }),
       })),
+      'textDocument/codeAction': (p) => this.fixes(p),
+      'xon/toggleComment': (p) => this.toggle(p),
       'textDocument/completion': (p) => this.completion(p),
       'textDocument/prepareRename': (p) => this.prepareRename(p),
       'textDocument/rename': (p) => this.rename(p),
@@ -84,6 +86,7 @@ export class Server {
         documentFormattingProvider: true,
         documentSymbolProvider: true,
         foldingRangeProvider: true,
+        codeActionProvider: { codeActionKinds: ['quickfix'] },
         completionProvider: { triggerCharacters: [':'] },
         renameProvider: { prepareProvider: true },
       },
@@ -158,6 +161,35 @@ export class Server {
       }
       return {};
     }
+  }
+
+  /** Offers to turn comments from before version 0.4, # "text", into what they are now. */
+  fixes({ textDocument, range: asked, context }) {
+    if (context?.only && !context.only.some((k) => k === '' || k === 'quickfix')) return [];
+    const { uri } = textDocument;
+    const tree = this.tree({ textDocument });
+    const old = tree.repairs.filter((r) => r.replacement !== undefined);
+    const from = tree.lines.offset(asked.start);
+    const to = tree.lines.offset(asked.end);
+    const here = old.filter((r) => r.start <= to && from <= r.end);
+    if (here.length === 0) return [];
+    const action = (title, repairs, more) => ({
+      title, kind: 'quickfix', ...more,
+      edit: { changes: { [uri]: repairs.map((r) => ({
+        range: this.range(tree, r.start, r.end), newText: r.replacement,
+      })) } },
+    });
+    const actions = [action('Write it as /* */', here, { isPreferred: true })];
+    if (old.length > here.length) actions.push(action('Write all # comments in this file as /* */', old));
+    return actions;
+  }
+
+  /** For an editor's comment key. This one is not in the protocol. Gives an edit. */
+  toggle(params) {
+    const tree = this.tree(params);
+    const { start, end } = params.range;
+    const edit = toggleComment(tree, tree.lines.offset(start), tree.lines.offset(end));
+    return { range: this.range(tree, edit.start, edit.end), newText: edit.text };
   }
 
   completion(params) {

@@ -875,7 +875,7 @@ class XonReader extends Reader {
     const c = this.peek();
     const shown = this.text[this.pos];
     const parent = this.open[this.open.length - 1];
-    if (this.nextElement || shown === '#' || shown === '?' || shown === '!' || shown === '&'
+    if (this.nextElement || shown === '?' || shown === '!' || shown === '&' || this.atComment()
       || this.atName()) {
       if (parent) this.evidence?.child(parent.indent, this.space, parent.startsLine);
       this.node(shown);
@@ -885,6 +885,7 @@ class XonReader extends Reader {
       throw this.error('XON has no curly braces. An element is its name, its attributes, and then'
         + ' its children in [ ]');
     }
+    if (shown === '#') throw this.hashError();
     if (shown === '=') {
       throw this.error("expected a node but found '='. Attributes go right after their element's"
         + ' name');
@@ -922,7 +923,7 @@ class XonReader extends Reader {
   node(shown) {
     if (this.nextElement) return this.element();
     switch (shown) {
-      case '#': return this.comment();
+      case '/': return this.comment();
       case '?': return this.instruction();
       case '!': return this.prolog();
       case '&': return this.entity();
@@ -930,18 +931,126 @@ class XonReader extends Reader {
     }
   }
 
+  hashError() {
+    return this.error("a comment is written /* text */ in XON, not with a '#'");
+  }
+
+  /** Whether a comment opens here. No name or other node has a slash. */
+  atComment(offset = this.pos) {
+    const { text } = this;
+    return text[offset] === '/' && (text[offset + 1] === '*' || text[offset + 1] === '/');
+  }
+
   comment() {
-    this.pos++;
-    this.whitespace();
-    const text = this.value();
+    const text = this.commentText();
     this.reject(commentProblem(text, this.xml11));
     this.send('comment', text);
+  }
+
+  commentText() {
+    const start = this.pos;
+    const toLineEnd = this.text[start + 1] === '/';
+    const end = this.commentEnd(start);
+    const stop = end < 0 ? this.text.length : toLineEnd ? end : end - 2;
+    this.pos += 2;
+    let result = '';
+    while (this.pos < stop) {
+      const c = this.next();
+      if (c === 0x0d) { // Only the text between the marks can have a line break.
+        if (this.peek() === 0x0a) this.next();
+        result += '\n';
+        continue;
+      }
+      this.checkRaw(c);
+      result += String.fromCharCode(c);
+      if (isHigh(c)) {
+        const low = this.next();
+        if (!isLow(low)) throw this.error('half of a surrogate pair');
+        result += String.fromCharCode(low);
+      }
+      if (c === 0x2a && !toLineEnd) { // In a star, backslashes and a slash, one backslash is an escape.
+        let i = this.pos;
+        while (this.text[i] === '\\') i++;
+        if (i > this.pos && this.text[i] === '/') {
+          result += this.text.slice(this.pos + 1, i);
+          this.pos = i;
+        }
+      }
+    }
+    if (end < 0) {
+      throw this.error(`the comment that opened on line ${this.whereAt(start).line} never closes`);
+    }
+    if (!toLineEnd) {
+      this.pos = end;
+      return result;
+    }
+    // What stands after // means the same as between the marks with a space on each side.
+    result = result.replace(/^[ \t]+|[ \t]+$/g, '');
+    return result === '' ? '' : ` ${result} `;
+  }
+
+  /** Where the comment that opens there ends, or -1 if it never closes. */
+  commentEnd(offset) {
+    if (this.text[offset + 1] === '*') {
+      const close = this.text.indexOf('*/', offset + 2);
+      return close < 0 ? -1 : close + 2;
+    }
+    const lineBreak = /[\r\n]/g;
+    lineBreak.lastIndex = offset;
+    return lineBreak.exec(this.text)?.index ?? this.text.length;
+  }
+
+  /** The first place from there on that is neither whitespace nor in a comment. */
+  skipComments(offset) {
+    while (true) {
+      while (isSpace(this.text.charCodeAt(offset))) offset++;
+      const end = this.atComment(offset) ? this.commentEnd(offset) : -1;
+      if (end < 0) return offset;
+      offset = end;
+    }
+  }
+
+  /** Whether only comments keep the start of an element, or a declaration, from going on here. */
+  isInsideStart() {
+    if (!this.atComment()) return false;
+    const offset = this.skipComments(this.pos);
+    const c = this.text[offset];
+    if (c === '[' || c === '{') return true;
+    const end = this.nameEnd(offset);
+    return end > offset && this.text[this.skipComments(end)] === '=';
+  }
+
+  /** Where the qualified name there ends, or the same place if there is none. */
+  nameEnd(offset) {
+    const ncNameEnd = (i) => {
+      let c = this.text.codePointAt(i);
+      if (c === undefined || !isNameStart(c)) return i;
+      while (c !== undefined && isNamePart(c)) {
+        i += c > 0xffff ? 2 : 1;
+        c = this.text.codePointAt(i);
+      }
+      return i;
+    };
+    const end = ncNameEnd(offset);
+    if (end === offset || this.text[end] !== ':') return end;
+    const local = ncNameEnd(end + 1);
+    return local > end + 1 ? local : end;
+  }
+
+  /** The whitespace inside the start of an element or in a declaration, where no comment can be. */
+  inside() {
+    const space = this.whitespace();
+    if (this.atComment()) {
+      throw this.error("a comment can't go inside an element's start or a declaration, because XML"
+        + ' has no place for it there. Move it in front');
+    }
+    return space;
   }
 
   instruction() {
     this.pos++;
     const target = this.ncName('a processing instruction target');
-    this.whitespace();
+    this.inside();
     if (this.peek() !== QUOTE) {
       throw this.error(`the processing instruction '${target}' needs its data in quotes, even when`
         + ' that is empty');
@@ -987,7 +1096,7 @@ class XonReader extends Reader {
         ? 'the doctype goes before the root element' : 'a second doctype');
     }
     this.seenDoctype = true;
-    this.whitespace();
+    this.inside();
     const name = this.qName("the doctype's root element name");
     const [publicId, systemId] = this.options('a doctype', 'public', 'system');
     this.reject(externalIdProblem(publicId, systemId, false, this.xml11));
@@ -1021,8 +1130,12 @@ class XonReader extends Reader {
         throw this.error('a doctype holds declarations, comments, processing instructions and'
           + ` parameter entity references, not '${this.nextElement.qName}'`);
       }
+      if (this.atComment()) {
+        this.comment();
+        continue;
+      }
       switch (this.text[this.pos]) {
-        case '#': this.comment(); break;
+        case '#': throw this.hashError();
         case '?': this.instruction(); break;
         case '&': this.entity(); break;
         case '!': this.declaration(); break;
@@ -1036,17 +1149,17 @@ class XonReader extends Reader {
   declaration() {
     this.pos++;
     const keyword = this.ncName('a declaration');
-    this.whitespace();
+    this.inside();
     if (keyword === 'element') {
       const name = this.qName('an element name');
-      this.whitespace();
+      this.inside();
       const written = this.value();
       const model = DtdSyntax.compact(written);
       this.reject(DtdSyntax.modelProblem(model) ?? DtdSyntax.spacingProblem(written));
       this.send('elementDecl', name, model);
     } else if (keyword === 'attribute') {
       const element = this.qName('an element name');
-      this.whitespace();
+      this.inside();
       const name = this.qName('an attribute name');
       const [written, use, given] =
         this.options('an attribute declaration', 'type', 'use', 'default');
@@ -1071,7 +1184,7 @@ class XonReader extends Reader {
 
   entityDeclaration() {
     const name = this.entityName();
-    this.whitespace();
+    this.inside();
     if (this.peek() === QUOTE) {
       const value = this.value();
       if (!this.externalEntities.has(name)) this.internalEntities.add(name);
@@ -1171,14 +1284,17 @@ class XonReader extends Reader {
     this.attributeSpaces = [];
     this.space = before;
     this.headerEnd = end;
-    while (this.atName()) {
+    while (true) {
+      if (this.isInsideStart()) this.inside();
+      if (!this.atName()) break;
       const name = this.name('an attribute name');
+      if (this.atComment() && this.text[this.skipComments(this.pos)] === '=') this.inside();
       if (this.peek() !== 0x3d) {
         this.nextElement = name;
         break;
       }
       this.pos++;
-      this.whitespace();
+      this.inside();
       if (names.has(name.qName)) throw this.error(`the attribute '${name.qName}' appears twice`);
       names.add(name.qName);
       if (this.evidence) this.attributeSpaces.push(this.space);
@@ -1229,12 +1345,19 @@ class XonReader extends Reader {
       } else if (isHigh(c)) {
         result += text.slice(from, this.pos) + this.low();
         from = this.pos;
-      } else if (!isChar(c, false)) {
-        throw this.error(`the character ${hex(c)} ` + (this.xml11 && c !== 0 && c < 0x20
-          ? 'has to be escaped' : "can't appear in XML"));
+      } else {
+        this.checkRaw(c);
       }
     }
     throw this.error(`the text that opened on line ${this.whereAt(start).line} never closes`);
+  }
+
+  /** The first half of a surrogate pair is left to whoever reads the other one. */
+  checkRaw(c) {
+    if (!isChar(c, false) && !isHigh(c)) {
+      throw this.error(`the character ${hex(c)} ` + (this.xml11 && c !== 0 && c < 0x20
+        ? 'has to be escaped' : "can't appear in XML"));
+    }
   }
 
   /** The other half of a surrogate pair, which may be raw or escaped like the first. */
@@ -2426,7 +2549,11 @@ export class XonWriter extends Serializer {
   }
 
   writeComment(text) {
-    this.leaf('#', quoted(text, false));
+    this.beginChild('node', OTHER);
+    // A star, any number of backslashes and a slash would end it, or be taken for an escape.
+    this.out.write(`/*${text.replace(/\*(\\*)\//g, '*$1\\/')}*/`);
+    this.last = OTHER;
+    this.ended(true);
   }
 
   writeInstruction(target, data) {

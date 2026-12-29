@@ -156,8 +156,9 @@ function* textBesideEmpty(document) {
     if (parent.open < 0 || !/\s/.test(text[parent.open + 1])) continue;
     for (let i = 1; i < parent.children.length; i++) {
       const node = parent.children[i];
-      const before = parent.children[i - 1];
-      if (node.kind !== 'text' || lines.at(before.end).line !== lines.at(node.start).line
+      if (node.kind !== 'text') continue;
+      const before = parent.children.slice(0, i).findLast((n) => n.kind !== 'comment');
+      if (!before || lines.at(before.end).line !== lines.at(node.start).line
         || (node.value.includes('\n') && isBlank(node.value)) || node.value === '') continue;
       if (before.kind === 'element' && before.open < 0) {
         const name = before.name.text;
@@ -166,12 +167,10 @@ function* textBesideEmpty(document) {
           message: `this text comes after '${name}' and is not in it. Give it its own line, or put it`
             + ` in [ ] if it belongs to '${name}'`,
         };
-      } else if (before.kind === 'comment' || before.kind === 'instruction') {
+      } else if (before.kind === 'instruction') {
         yield {
           start: node.start, end: node.end,
-          message: 'this text is not part of the '
-            + `${before.kind === 'comment' ? 'comment' : 'instruction'} in front of it. Give it its`
-            + ' own line',
+          message: 'this text is not part of the instruction in front of it. Give it its own line',
         };
       }
     }

@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Random;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Writes XON as a careless person might, with every freedom the grammar allows. */
 final class MessyWriter extends SaxSerializer {
@@ -20,6 +22,7 @@ final class MessyWriter extends SaxSerializer {
   private final Deque<Boolean> open = new ArrayDeque<>(); // whether each has its bracket yet
   private char last = '[';
   private boolean value; // whether the last token was a string that isn't text
+  private boolean lineOpen; // whether a comment goes on to the end of the line
 
   MessyWriter(long seed, Writer out) {
     this.random = new Random(~seed);
@@ -34,13 +37,23 @@ final class MessyWriter extends SaxSerializer {
     return SPACES[1 + random.nextInt(SPACES.length - 1)];
   }
 
+  private String sameLine() {
+    return List.of("", " ", "\t", "   ").get(random.nextInt(4));
+  }
+
   /** Writes one token or header, after space that is only there for certain where it has to be. */
   private void token(String token, boolean isValue) throws IOException {
-    boolean name = "[]\"#?!&".indexOf(token.charAt(0)) < 0;
+    boolean name = "[]\"/?!&".indexOf(token.charAt(0)) < 0;
     boolean needed = name && (value || "[]\"".indexOf(last) < 0) || token.startsWith("\"") && value;
-    out.write((needed ? someSpace() : space()) + token);
+    out.write(lineBreak() + (needed ? someSpace() : space()) + token);
     last = token.charAt(token.length() - 1);
     value = isValue;
+  }
+
+  private String lineBreak() {
+    String lineBreak = lineOpen ? List.of("\n", "\r", "\r\n").get(random.nextInt(3)) : "";
+    lineOpen = false;
+    return lineBreak;
   }
 
   private void node(String node) throws IOException {
@@ -101,7 +114,9 @@ final class MessyWriter extends SaxSerializer {
 
   @Override
   void writeDocumentEnd() throws IOException {
-    out.write(space());
+    if (!lineOpen || random.nextBoolean()) {
+      out.write(lineBreak() + space());
+    }
   }
 
   @Override
@@ -136,7 +151,20 @@ final class MessyWriter extends SaxSerializer {
 
   @Override
   void writeComment(String text) throws IOException {
-    node("#" + space() + string(text));
+    if (text.equals(XonParser.lineComment(text)) && text.indexOf('\n') < 0) {
+      node("//" + sameLine() + text.strip() + sameLine());
+      lineOpen = true;
+      value = false;
+      return;
+    }
+    StringBuilder s = new StringBuilder();
+    Matcher escaped = Pattern.compile("\\*(\\\\*)/").matcher(text);
+    while (escaped.find()) {
+      escaped.appendReplacement(s, Matcher.quoteReplacement("*\\" + escaped.group(1) + "/"));
+    }
+    escaped.appendTail(s);
+    node("/*" + (random.nextBoolean() ? s : s.toString().replace("\n", random.nextBoolean() ? "\r" : "\r\n")) + "*/");
+    value = false;
   }
 
   @Override

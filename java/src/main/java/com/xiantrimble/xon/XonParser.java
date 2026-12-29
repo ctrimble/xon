@@ -80,6 +80,8 @@ class XonParser {
   String afterNextElement;
   int headerEndLine;
   int headerEndColumn;
+  /** Whether there is a comment ahead that never closes, so that no later one does either. */
+  private boolean unclosedComment;
 
   final StyleGuess evidence;
   final List<String> attributeSpaces = new ArrayList<>();
@@ -176,7 +178,7 @@ class XonParser {
   boolean item() throws IOException, SAXException {
     gap();
     int c = peek();
-    if (nextElement != null || c != END && "#?!&".indexOf(c) >= 0
+    if (nextElement != null || c != END && "?!&".indexOf(c) >= 0 || atComment()
         || XmlChars.isNameStart(peekCodePoint())) {
       if (evidence != null && !open.isEmpty()) {
         evidence.child(open.element().indent(), space, open.element().startsLine());
@@ -187,6 +189,9 @@ class XonParser {
     if (c == '{' || c == '}') {
       throw error("XON has no curly braces. An element is its name, its"
           + " attributes, and then its children in [ ]");
+    }
+    if (c == '#') {
+      throw error("a comment is written /* text */ in XON, not with a '#'");
     }
     if (c == '=') {
       throw error("expected a node but found '='. Attributes go right after their element's"
@@ -235,7 +240,7 @@ class XonParser {
       return;
     }
     switch (c) {
-      case '#' -> comment();
+      case '/' -> comment();
       case '?' -> instruction();
       case '!' -> prolog();
       case '&' -> entity();
@@ -243,19 +248,162 @@ class XonParser {
     }
   }
 
+  /** Whether a comment opens here. No name or other node has a slash. */
+  boolean atComment() throws IOException {
+    return isComment(0);
+  }
+
+  boolean isComment(int ahead) throws IOException {
+    return at(ahead) == '/' && (at(ahead + 1) == '*' || at(ahead + 1) == '/');
+  }
+
   void comment() throws IOException, SAXException {
-    next();
-    whitespace();
-    String text = value();
+    String text = commentText();
     reject(XmlChars.commentProblem(text, xml11));
     locate();
     sendComment(text);
   }
 
+  private String commentText() throws IOException, SAXException {
+    int startLine = line;
+    next();
+    boolean toLineEnd = next() == '/';
+    StringBuilder text = new StringBuilder();
+    while (toLineEnd ? peek() != END && peek() != '\n' && peek() != '\r'
+        : peek() != '*' || at(1) != '/') {
+      if (peek() == END) {
+        throw error("the comment that opened on line " + startLine + " never closes");
+      }
+      commentCharacter(text, !toLineEnd);
+    }
+    if (toLineEnd) {
+      return lineComment(text.toString());
+    }
+    next();
+    next();
+    return text.toString();
+  }
+
+  /** What stands after {@code //} means the same as between the marks with a space on each side. */
+  static String lineComment(String text) {
+    int start = 0;
+    int end = text.length();
+    while (start < end && XmlChars.isWhitespace(text.charAt(start))) {
+      start++;
+    }
+    while (end > start && XmlChars.isWhitespace(text.charAt(end - 1))) {
+      end--;
+    }
+    return start == end ? "" : ' ' + text.substring(start, end) + ' ';
+  }
+
+  /** Reads one character of a comment, or a whole escape: a star, backslashes and a slash. */
+  private void commentCharacter(StringBuilder text, boolean escapes)
+      throws IOException, SAXException {
+    int c = next();
+    if (c == '\r') { // Only the text between the marks gets this far.
+      if (peek() == '\n') {
+        next();
+      }
+      text.append('\n');
+      return;
+    }
+    append(text, (char) c);
+    if (Character.isHighSurrogate((char) c)) {
+      int low = next();
+      if (low == END || !Character.isLowSurrogate((char) low)) {
+        throw error("half of a surrogate pair");
+      }
+      text.append((char) low);
+    }
+    if (c == '*' && escapes) {
+      text.append("\\".repeat(Math.max(0, commentEscape() - 1)));
+    }
+  }
+
+  /**
+   * After a star, skips the backslashes that belong to an escape, and says how many. Zero
+   * if they are only text.
+   */
+  int commentEscape() throws IOException {
+    int backslashes = 0;
+    while (at(backslashes) == '\\') {
+      backslashes++;
+    }
+    if (at(backslashes) != '/') {
+      return 0;
+    }
+    for (int i = 0; i < backslashes; i++) {
+      next();
+    }
+    return backslashes;
+  }
+
+  /** Where the comment that opens here ends, or -1 if it never closes. */
+  int commentEnd(int open) throws IOException {
+    int i = open + 2;
+    if (at(open + 1) == '/') {
+      while (at(i) != END && at(i) != '\n' && at(i) != '\r') {
+        i++;
+      }
+      return i;
+    }
+    if (unclosedComment) {
+      return -1;
+    }
+    while (at(i) != '*' || at(i + 1) != '/') {
+      if (at(i) == END) {
+        unclosedComment = true;
+        return -1;
+      }
+      i++;
+    }
+    return i + 2;
+  }
+
+  /** The first place ahead that is neither whitespace nor in a comment. */
+  int skipComments(int ahead) throws IOException {
+    int i = skipSpace(ahead);
+    while (isComment(i)) {
+      int end = commentEnd(i);
+      if (end < 0) {
+        return i;
+      }
+      i = skipSpace(end);
+    }
+    return i;
+  }
+
+  /** Whether only comments keep the start of an element, or a declaration, from going on here. */
+  boolean isInsideStart() throws IOException {
+    if (!atComment()) {
+      return false;
+    }
+    int i = skipComments(0);
+    return at(i) == '[' || at(i) == '{' || isAttribute(i);
+  }
+
+  /** Whether an attribute is so many characters ahead, after any whitespace. */
+  boolean isAttribute(int ahead) throws IOException {
+    int i = skipSpace(ahead);
+    int end = nameEnd(i);
+    return end > i && at(skipComments(end)) == '=';
+  }
+
+  /** The whitespace inside the start of an element or in a declaration, where no comment can be. */
+  String inside() throws IOException, SAXException {
+    String space = whitespace();
+    if (atComment()) {
+      throw error("a comment can't go inside an element's start or a declaration, because XML has no"
+          + " place for it there. Move it in front");
+    }
+    return space;
+  }
+
   void instruction() throws IOException, SAXException {
     next();
     String target = ncName("a processing instruction target");
-    whitespace();
+    inside();
     if (peek() != '"') {
       throw error("the processing instruction '" + target + "' needs its data in quotes, even"
           + " when that is empty");
@@ -301,7 +449,7 @@ class XonParser {
       throw error(seenRoot ? "the doctype goes before the root element" : "a second doctype");
     }
     seenDoctype = true;
-    whitespace();
+    inside();
     String name = qName("the doctype's root element name");
     Map<String, String> ids = options("a doctype", Set.of("public", "system"));
     reject(XmlChars.externalIdProblem(ids.get("public"), ids.get("system"), false, xml11));
@@ -342,7 +490,13 @@ class XonParser {
             + " parameter entity references, not '" + nextElement.qName() + "'");
       }
       switch (peek()) {
-        case '#' -> comment();
+        case '/' -> {
+          if (!atComment()) {
+            throw error("expected a declaration or ']' in the doctype but found '/'");
+          }
+          comment();
+        }
+        case '#' -> throw error("a comment is written /* text */ in XON, not with a '#'");
         case '?' -> instruction();
         case '&' -> entity();
         case '!' -> declaration();
@@ -360,11 +514,11 @@ class XonParser {
   void declaration() throws IOException, SAXException {
     next();
     String keyword = ncName("a declaration");
-    whitespace();
+    inside();
     switch (keyword) {
       case "element" -> {
         String name = qName("an element name");
-        whitespace();
+        inside();
         String written = value();
         String model = DtdSyntax.compact(written);
         reject(DtdSyntax.contentModelProblem(model));
@@ -373,7 +527,7 @@ class XonParser {
       }
       case "attribute" -> {
         String element = qName("an element name");
-        whitespace();
+        inside();
         String name = qName("an attribute name");
         Map<String, String> o =
             options("an attribute declaration", Set.of("type", "use", "default"));
@@ -401,7 +555,7 @@ class XonParser {
 
   void entityDeclaration() throws IOException, SAXException {
     String name = entityName();
-    whitespace();
+    inside();
     if (peek() == '"') {
       String value = value();
       if (!externalEntities.contains(name)) {
@@ -520,16 +674,25 @@ class XonParser {
     space = before;
     headerEndLine = endLine;
     headerEndColumn = endColumn;
-    while (XmlChars.isNameStart(peekCodePoint())) {
+    while (true) {
+      if (isInsideStart()) {
+        space += inside();
+      }
+      if (!XmlChars.isNameStart(peekCodePoint())) {
+        break;
+      }
       Name name = name("an attribute name");
       String after = whitespace();
+      if (at(skipComments(0)) == '=') {
+        after += inside();
+      }
       if (peek() != '=') {
         nextElement = name;
         afterNextElement = after;
         break;
       }
       next();
-      whitespace();
+      inside();
       if (!names.add(name.qName())) {
         throw error("the attribute '" + name.qName() + "' appears twice");
       }
@@ -755,6 +918,47 @@ class XonParser {
       }
     }
     return name.toString();
+  }
+
+  /** The character so many ahead of the next one, or END. */
+  int at(int ahead) throws IOException {
+    return position + ahead < limit || fill(ahead + 1) ? buffer[position + ahead] : END;
+  }
+
+  int codePointAt(int ahead) throws IOException {
+    int c = at(ahead);
+    int low = c != END && Character.isHighSurrogate((char) c) ? at(ahead + 1) : END;
+    return low != END && Character.isLowSurrogate((char) low)
+        ? Character.toCodePoint((char) c, (char) low) : c;
+  }
+
+  int skipSpace(int i) throws IOException {
+    while (XmlChars.isWhitespace(at(i))) {
+      i++;
+    }
+    return i;
+  }
+
+  /** Where the qualified name here ends, or the same place if there is none. */
+  int nameEnd(int i) throws IOException {
+    int end = ncNameEnd(i);
+    if (end > i && at(end) == ':') {
+      int local = ncNameEnd(end + 1);
+      return local > end + 1 ? local : end;
+    }
+    return end;
+  }
+
+  int ncNameEnd(int i) throws IOException {
+    int c = codePointAt(i);
+    if (!XmlChars.isNameStart(c)) {
+      return i;
+    }
+    while (XmlChars.isNamePart(c)) {
+      i += Character.charCount(c);
+      c = codePointAt(i);
+    }
+    return i;
   }
 
   String whitespace() throws IOException {

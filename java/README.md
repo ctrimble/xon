@@ -3,7 +3,7 @@
 **More information per byte, but not terse.**
 
 XON is a JSON-like way to write the information in an XML document, here with a Java reader and
-writer. [GRAMMAR.md](../spec/GRAMMAR.md) describes version 0.3 of the format.
+writer. [GRAMMAR.md](../spec/GRAMMAR.md) describes version 0.4 of the format.
 
 ```
 xsl:for-each select="book" [
@@ -19,6 +19,18 @@ xsl:for-each select="book" [
 An element is its name, its attributes, and then its children in `[ ]`. An empty one has no brackets,
 and text is always in quotes. That comes from a whole stylesheet,
 [reading-list.xsl.xon](samples/reading-list.xsl.xon), which Java's own XSLT processor runs as it is.
+
+Comments are written as in C, with `/* */`. A reader takes `//` too.
+
+## Principles
+
+- **Nothing gets lost.** An XON file has all the information of the XML, so converting is safe both ways.
+- **Reformat freely.** Indent a file or squeeze it onto one line, and it still says the same thing.
+- **A diff shows what changed.** Attributes keep their order, so the edit isn't buried under a reshuffle.
+- **Open and save without noise.** After the first pass, every trip there and back gives the same bytes.
+- **Every file reads alike.** A formatted file has one form for each thing, whoever wrote it.
+
+[GRAMMAR.md](../spec/GRAMMAR.md#principles) has the exact rule behind each.
 
 [SHORTCUTS.md](../spec/SHORTCUTS.md) sketches three ideas that aren't in it.
 
@@ -100,7 +112,7 @@ kind, and the repaired document compared with the original:
 |---|---:|
 | A `]` | 898 of 898 |
 | A `[` | 896 of 898 |
-| A quote | 874 of 900 |
+| A quote | 879 of 900 |
 
 The rest are repaired too, but into something else. A quote missing in front of a few words, for
 example, makes elements of them. These are files laid out by this writer. Without any indentation, a
@@ -118,8 +130,8 @@ Parse a file to SAX events, write those events, and the same file comes back.
 | Either, through a JDK DOM | Loses the DOCTYPE, the XML declaration, unexpanded entities and attribute order (sorted by name, `xmlns` first) | The same bytes |
 
 What SAX has no event for settles on the first pass: spacing between a name, its attributes and the
-`[`, an empty pair of brackets, which escape was used, an empty string, CRLF inside a string, and a
-byte order mark.
+`[`, an empty pair of brackets, which escape was used, an empty string, CRLF inside a string or a
+comment, a `//` comment, which becomes `/* */`, and a byte order mark.
 
 ### Spacing between nodes
 
@@ -202,14 +214,14 @@ in the style of the original file. "0.2" is the version that had braces around e
 
 | File | XML | XON | | 0.2 | gzip | | Laid out |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Keyboard layouts (nested elements) | 40,922 | 27,033 | −34% | −34% | 4,688 → 4,401 | −6% | −18% |
-| Maven parent POM | 60,347 | 46,902 | −22% | −22% | 13,933 → 12,562 | −10% | −14% |
+| Keyboard layouts (nested elements) | 40,922 | 27,024 | −34% | −34% | 4,688 → 4,390 | −6% | −18% |
+| Maven parent POM | 60,347 | 46,880 | −22% | −22% | 13,933 → 12,548 | −10% | −14% |
 | Word document body | 710,461 | 551,598 | −22% | −19% | 41,451 → 39,229 | −5% | −11% |
-| MIME types | 2,245,826 | 1,915,309 | −15% | −13% | 337,223 → 329,832 | −2% | −9% |
+| MIME types | 2,245,826 | 1,915,247 | −15% | −13% | 337,223 → 329,843 | −2% | −9% |
 | DocBook manual | 126,396 | 114,827 | −9% | −9% | 30,245 → 29,620 | −2% | −4% |
-| Locale data (mostly attributes) | 363,214 | 349,399 | −4% | −2% | 60,101 → 59,937 | 0% | +18% |
-| Language codes (attributes only) | 894,917 | 879,182 | −2% | −1% | 108,074 → 107,944 | 0% | −2% |
-| SVG icon | 77,977 | 77,386 | −1% | −1% | 12,292 → 12,248 | 0% | −1% |
+| Locale data (mostly attributes) | 363,214 | 349,303 | −4% | −2% | 60,101 → 59,808 | 0% | +18% |
+| Language codes (attributes only) | 894,917 | 879,183 | −2% | −1% | 108,074 → 107,946 | 0% | −2% |
+| SVG icon | 77,977 | 77,386 | −1% | −1% | 12,292 → 12,250 | 0% | −1% |
 
 What it saves is end tags, and the `</>` around an empty element. Gzip already removes most of what
 they cost. A file made of attributes has few end tags. The locale data grows when laid out because its elements mix comments

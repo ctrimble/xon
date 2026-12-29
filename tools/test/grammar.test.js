@@ -46,11 +46,11 @@ test('tells an attribute from an element', async () => {
 });
 
 test('colors comments, instructions, references, escapes and mistakes', async () => {
-  const text = '# "one [\ntwo \\" x=" ?go "x" &ext "\\n\\q" { %';
+  const text = '/* one [\ntwo \" x= *\\/ */ ?go "x" &ext "\\n\\q" { %';
   const found = plainly(await colored(text));
   const of = (t) => found.find(([x]) => x === t)?.[1];
-  assert.equal(of('two '), 'comment.block');
-  assert.equal(of(' x='), 'comment.block');
+  assert.equal(of('two " x= '), 'comment.block');
+  assert.equal(of('*\\/'), 'constant.character.escape');
   assert.equal(of('go'), 'keyword.other.instruction');
   assert.equal(of('ext'), 'constant.character.entity');
   assert.equal(of('\\n'), 'constant.character.escape');
@@ -79,13 +79,26 @@ for (const sample of ['everything', 'pom', 'reading-list', 'reading-list.xsl']) 
   });
 }
 
+test('colors // to the end of the line, but not in text', async () => {
+  const [first, second] = await colored('a [ "http://x" // why [ "\nb /* // */ c # ]');
+  const scope = (line, text) => line.find((t) => t.text === text)?.scopes.at(-1);
+  assert.equal(scope(first, 'http://x'), 'string.quoted.double.text.xon');
+  assert.equal(scope(first, ' why [ "'), 'comment.line.double-slash.xon');
+  assert.equal(scope(second, ' // '), 'comment.block.xon');
+  assert.equal(scope(second, 'c'), 'entity.name.tag.xon');
+  assert.equal(scope(second, '#'), 'invalid.illegal.character.xon');
+});
+
 test('the brackets, words and indentation of the language configuration', () => {
-  const { wordPattern, indentationRules: rules } =
+  const { comments, wordPattern, indentationRules: rules } =
     JSON.parse(read('../editor/language-configuration.json'));
+  // With // here too, the comment key couldn't undo itself once saving has made it /* */.
+  assert.deepEqual(comments, { blockComment: ['/*', '*/'] });
   const word = new RegExp(wordPattern.pattern, wordPattern.flags + 'g');
   assert.deepEqual('xsl:value-of select="a.b" été'.match(word), ['xsl:value-of', 'select', 'a.b', 'été']);
   const indents = new RegExp(rules.increaseIndentPattern);
-  for (const line of ['a [', '  li x="]" [', 'em [ "x" ] b [ c', 'a [ "[" ']) assert.match(line, indents);
-  for (const line of ['a', 'a [ b ]', '"["', '# "a ["', ']']) assert.doesNotMatch(line, indents);
+  for (const line of ['a [', '  li x="]" [', 'em [ "x" ] b [ c', 'a [ "[" ', 'a [ b [', '] b [',
+    'a [ // b ]', 'a [ /* ] */', 'a [ /* b', 'a x="//" [']) assert.match(line, indents);
+  for (const line of ['a', 'a [ b ]', '"["', '/* a [ */', '// a [', 'a // [', 'a [ b [ c ] ]', ']']) assert.doesNotMatch(line, indents);
   assert.match('  ]', new RegExp(rules.decreaseIndentPattern));
 });

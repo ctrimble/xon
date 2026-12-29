@@ -80,10 +80,30 @@ class BestEffortTest {
       "a xmlns:xml=\"u\"~a~belong only to each other",
       "xmlns:a~a~prefix 'xmlns'",
       "a[p: b]~a[p b]~no name after 'p:'",
-      "a[# why not ]~a[#\"why not\"]~double quotes",
-      "a[# why not\" ]~a[#\"why not\"]~double quotes",
-      "a[#\nb]~a[#\"\" b]~double quotes",
-      "a[#\"x--y-\"]~a[#\"x- -y- \"]~XML can't",
+      "a[# \"c\"b]~a[/*c*/b]~written /* text */",
+      "a[#\"c\nb \"d\"]~a[/*c*/b\"d\"]~closing quote",
+      "a[#  why not \nb]~a[/* why not */b]~written /* text */",
+      "a[#\nb]~a[/**/b]~written /* text */",
+      "!doctype a[#\"c\"]a~!doctype a[/*c*/]a~written /* text */",
+      "a[/*x--y-*/]~a[/*x- -y- */]~XML can't",
+      "a // ---\n~a/* - - - */~XML can't",
+      "!document version=\"1.1\" a[/*\u0001*/]~!document version=\"1.1\" a[/*\ufffd*/]~XML can't",
+      "a[/ b * c]~a[b c]~starts nothing",
+      "a[/*c*/ */ b]~a[/*c*/b]~starts nothing",
+      "a[b[/*  why ]\nc]~a[b[/* why */]c]~never closes. Read as the rest of the line",
+      "a[b]/* cut\noff, he~a[b]/* cut\noff, he */~never closes. Read as the rest of the document",
+      "a[b]/*~a[b]/**/~never closes",
+      "a/*c*/[b]~/*c*/a[b]~Moved in front",
+      "a//c\n//d\n[b]~/* c *//* d */a[b]~Moved in front",
+      "a[b x=\"1\"/*c*/ y=\"2\"/*d*/ e]~a[/*c*/b x=\"1\" y=\"2\"/*d*/e]~Moved in front",
+      "a[b/*c*/{d}]~a[/*c*/b[d]]~Moved in front",
+      "a[b x/*c*/=/*d*/\"1\"]~a[/*c*//*d*/b x=\"1\"]~Moved in front",
+      "a[/*c*/x=\"1\" b]~/*c*/a x=\"1\"[b]~Moved in front",
+      "a[?p/*c*/\"d\"]~a[/*c*/?p\"d\"]~Moved in front",
+      "!document/*c*/version=\"1.0\" a~!document version=\"1.0\"/*c*/a~Moved in front",
+      "!doctype/*c*/a//d\n[]a~/*c*//* d */!doctype a a~Moved in front",
+      "!doctype a[!element a/*c*/\"ANY\"]a~!doctype a[/*c*/!element a\"ANY\"]a~Moved in front",
+      "!doctype a!doctype b[/*]*/!element b\"ANY\"]a~!doctype a a~a second doctype",
       "a[?p]~a[?p\"\"]~even when that is empty",
       "a[?p \" x?>y\"]~a[?p\"x? >y\"]~XML can't",
       "a[?xml \"x\" b]~a[b]~reserved",
@@ -100,7 +120,7 @@ class BestEffortTest {
       "a] x=\"1\"[b]~a x=\"1\"[b]~in front of an attribute",
       "a[b ! x=\"1\" ? y=\"2\"]~a[b x=\"1\" y=\"2\"]~in front of an attribute",
       // The prolog
-      "#\"c\"!document version=\"1.0\" a~#\"c\" a~before everything else",
+      "/*c*/!document version=\"1.0\" a~/*c*/a~before everything else",
       "!doctype a[!element a\"ANY\"]!doctype b[!element b\"ANY\"]a~!doctype a[!element a\"ANY\"]a~a second doctype",
       "a[!doctype a[!element a\"ANY\"]b]~a[b]~before the root",
       "a[!foo bar=\"1\" [b[c]] d]~a[d]~means nothing here",
@@ -119,10 +139,10 @@ class BestEffortTest {
       // Brackets
       "~document~no element",
       "\"x\"~document[\"x\"]~in front of the root",
-      "\"x\" #\"c\" a[b]~#\"c\" a[\"x\"b]~in front of the root",
+      "\"x\" /*c*/ a[b]~/*c*/a[\"x\"b]~in front of the root",
       "title \"Dune\"~title[\"Dune\"]~only one root",
-      "a b#\"c\" c[d]~a[b#\"c\" c[d]]~only one root",
-      "a[b]#\"c\" c~a[b#\"c\" c]~more follows",
+      "a b/*c*/ c[d]~a[b/*c*/c[d]]~only one root",
+      "a[b]/*c*/ c~a[b/*c*/c]~more follows",
       "a[b]]~a[b]~nothing is open",
       "]a~a~nothing is open",
       "a[[b][c]]~a[b c]~goes right after",
@@ -131,6 +151,10 @@ class BestEffortTest {
       // Strings
       "a[\"cut off, he~a[\"cut off, he\"]~closing quote",
       "a[\"Dune ]~a[\"Dune\"]~closing quote",
+      "a[b[\"Dune ] // why\nc[\"t\"]]~a[b[\"Dune\"]/* why */c[\"t\"]]~closing quote",
+      "a[b[\"Dune ]/*why*/ \nc[\"t\"]]~a[b[\"Dune\"]/*why*/c[\"t\"]]~closing quote",
+      "a[b x=\"http://x.com/ y\nc[\"t\"]]~a[b x=\"http://x.com/ y\" c[\"t\"]]~closing quote",
+      "a[\"one /* two */ three\nb[\"t\"]]~a[\"one /* two */ three\"b[\"t\"]]~closing quote",
       "a[b id=\"x[ c ] d[\"y\"]]~a[b id=\"x[ c ] d\"[\"y\"]]~closing quote",
       "a id=\"x y;z [ \"t\" ]~a id=\"x y;z\"[\"t\"]~closing quote",
       "a id=\"x pages=\"4\" b=\"5\"~a id=\"x\" pages=\"4\" b=\"5\"~closing quote",
@@ -325,7 +349,7 @@ class BestEffortTest {
   /** Strings side by side after one that isn't text. */
   @Test
   void validStringsStayTheSame() throws Exception {
-    for (String valid : List.of("a[#\"\n\" \"\"\"\n\"]", "a[?p\"z\n\" \"x\"\"\n\"\"y\"b]",
+    for (String valid : List.of("a[/*\n*/ \"\"\"\n\"]", "a[?p\"z\n\" \"x\"\"\n\"\"y\"b]",
         "a[b x=\"\n\" \"\"\"\n\"]", "!doctype a[!element a\"\nANY\"!entity e\"\n\"]a[\"x\"\"\n\"]")) {
       assertEquals(everything(valid, false), everything(valid, true));
     }
@@ -422,7 +446,7 @@ class BestEffortTest {
     }
   }
 
-  private static final String MISTAKES = "[]\"{}=,#?!&\\'x 1-:\n%\uffff\ud83d";
+  private static final String MISTAKES = "[]\"{}=,#/*?!&\\'x 1-:\n%\uffff\ud83d";
 
   /** Every small mistake at every place: cut off, one character less, and one more. */
   @Test
@@ -435,11 +459,12 @@ class BestEffortTest {
   }
 
   static final List<String> SMALL = List.of(
-      "a x=\"1\" xmlns:p=\"u\" [\n  p:b [ \"t\\n\" em [ \"u\" ] ]\n  # \"c\" ?p \"d\" br\n  \"v\"\n]\n",
+      "a x=\"1\" xmlns:p=\"u\" [\n  p:b [ \"t\\n\" em [ \"u\" ] ]\n  /*c*/ ?p \"d\" br\n  \"v\"\n]\n",
       "!document version=\"1.0\"\n!doctype a system=\"s\" [\n  !element a \"(b|c)*\"\n"
           + "  !attribute a x type=\"ID\" use=\"#IMPLIED\"\n  !entity e \"t\"\n  !entity f system=\"g\"\n"
           + "  !entity %p \"q\"\n  &%p\n  !notation n public=\"m\"\n]\na [ &f ]",
-      "a[b[\"x\"c d=\"\"]\"two\nlines\"]");
+      "a[b[\"x\"c d=\"\"]\"two\nlines\"]",
+      "// one\na x=\"1\" [ // \"two\" [\n  /* thr*\\/ee\n */ b /*\"*/ \"t\" // ] *\\/\n]\n/**/");
 
   static List<String> mistakes(String xon) {
     List<String> broken = new ArrayList<>();
@@ -451,6 +476,9 @@ class BestEffortTest {
       }
       for (char mistake : MISTAKES.toCharArray()) {
         broken.add(xon.substring(0, i) + mistake + xon.substring(i));
+      }
+      for (String mark : List.of("/*", "*/", "//", "/*c*/")) {
+        broken.add(xon.substring(0, i) + mark + xon.substring(i));
       }
     }
     return broken;
@@ -491,9 +519,10 @@ class BestEffortTest {
   /** Nothing takes much longer because the document is long and very wrong. */
   @ParameterizedTest
   @ValueSource(strings = {"[", "]", "\"", "a[", "a[\"", "\" ]\n", "a [\n ] ]\n", "x=", "{", "\\\"",
-      "\"\n\"", "a\"\nb\"", "#", "!a ", "a [ \"x\n\" ] ,\n"})
+      "\"\n\"", "a\"\nb\"", "#", "!a ", "/*", "/* ", "//", "//\n", "a/**/", "a //\n", "/**/", "a /* [", "x/**/", "*/", "a [ \"x\n\" ] ,\n"})
   void longNonsenseIsNoProblem(String piece) throws Exception {
     survives(piece.repeat(100_000 / piece.length()));
     survives("a [\n" + piece.repeat(100_000 / piece.length()));
+    survives("a [ \"" + piece.repeat(100_000 / piece.length()) + "*/ b");
   }
 }

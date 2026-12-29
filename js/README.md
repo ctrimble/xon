@@ -3,7 +3,7 @@
 **More information per byte, but not terse.**
 
 Reads and writes XON (XML Object Notation) and XML, in Node and in a browser. It is one module with
-no dependencies, `xon.js`. [GRAMMAR.md](../spec/GRAMMAR.md) defines version 0.3 of the format, and this
+no dependencies, `xon.js`. [GRAMMAR.md](../spec/GRAMMAR.md) defines version 0.4 of the format, and this
 gives the same bytes as the [Java version](../java).
 
 ```js
@@ -18,6 +18,9 @@ toXon(xml, { tidy: true, attributes: 'own-lines' });
 afresh, and keeps only the blank lines between nodes, as one each. `tidy` keeps those in both
 directions. The options are the Java command line's: `tidy`, `minified`, and `attributes`, which is
 `'guess'` (the default), `'one-line'`, `'own-lines'` or a number of characters.
+
+Comments are written as in C. `/* text */` is `<!-- text -->`, and `// text` reads as the same thing. A
+`//` always comes back out as `/* */`, and only `*/` needs an escape, as `*\/`.
 
 On a command line: `node cli.js to-xon --tidy in.xml out.xon`, with `to-xml`, `copy`, `format` and
 `help` as well.
@@ -61,8 +64,8 @@ do the same with events. A DOM keeps attribute order. `lost` lists what it has n
 
 ## Where it differs from the Java version
 
-Compared on 600,000 random documents (most of them with mistakes put in, to compare the
-line, column and wording as well), 396 awkward ones, and 7,604 real XML files. What each makes of XON
+Compared on 700,000 random documents (most of them with mistakes put in, to compare the
+line, column and wording as well), 462 awkward ones, and 7,604 real XML files. What each makes of XON
 is the same. This is what differs in reading and writing XML:
 
 - **Names.** Xerces goes by the letters that XML allowed in names until 2008. This goes by today's
@@ -88,7 +91,7 @@ java -cp "$CP:/tmp/vectors" Transform samples/reading-list.xsl.xon samples/readi
 
 ## Tests
 
-`npm test` needs Node 20 or later. It checks 956 documents against what Java printed for them, takes
+`npm test` needs Node 20 or later. It checks 1022 documents against what Java printed for them, takes
 them round each loop five times, and tries the DOM if `jsdom` is installed.
 
 For more, have the Java project print what it makes of random documents, or of your files:

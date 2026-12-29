@@ -49,14 +49,14 @@ test('spacing between nodes comes back on the first pass', () => {
 
 test('formatting keeps blank lines between nodes, one at a time', () => {
   const pairs = [
-    ['a [\n\n b\n\n\n c "x"\n\r d\r\n\r\n]\n\n\n# "z"\n\n',
-      'a [\n b\n\n c\n "x"\n\n d\n]\n\n# "z"\n'],
+    ['a [\n\n b\n\n\n c "x"\n\r d\r\n\r\n]\n\n\n/*z*/\n\n',
+      'a [\n b\n\n c\n "x"\n\n d\n]\n\n/*z*/\n'],
     ['a [ b\r\n  c ]', 'a [\n  b\n  c\n]\n'],
     ['p [ "a" b\n\n c d ]', 'p [ "a" b\n\n c\n d\n]\n'], // The new line stands for the rest too.
     ['p [ "a"\n\n"b" c ]', 'p [ "ab" c ]\n'], // Strings side by side are one text.
     ['p [ b\n\n""\nc ""\n\n"t" ]', 'p [\n  b\n\n  c\n\n  "t"\n]\n'],
-    ['\n\n!document version="1.0"\n\n!doctype a [\n\n # "c"\n\n\n # "d"\n\n]\n\na',
-      '!document version="1.0"\n\n!doctype a [\n # "c"\n\n # "d"\n]\n\na\n'],
+    ['\n\n!document version="1.0"\n\n!doctype a [\n\n /*c*/\n\n\n /*d*/\n\n]\n\na',
+      '!document version="1.0"\n\n!doctype a [\n /*c*/\n\n /*d*/\n]\n\na\n'],
   ];
   for (const [byHand, formatted] of pairs) {
     assert.equal(format(byHand), formatted);
@@ -88,7 +88,7 @@ test('any line break ends a line, so none is indentation', () => {
 
 test('blank lines survive between indented XML and XON', () => {
   const xml = '<a>\n  <b/>\n\n  <c>t</c>\n  <d>\n    <e/>\n\n    <!--f-->\n  </d>\n</a>\n';
-  const xon = 'a [\n  b\n\n  c [ "t" ]\n  d [\n    e\n\n    # "f"\n  ]\n]\n';
+  const xon = 'a [\n  b\n\n  c [ "t" ]\n  d [\n    e\n\n    /*f*/\n  ]\n]\n';
   assert.equal(toXon(xml, { tidy: true }), xon);
   assert.equal(toXml(xon, { tidy: true }), xml);
   assert.equal(toXon('<a>\n\n  <b/>\n \n\n  <c/>\n\n</a>', { tidy: true }), 'a [\n  b\n\n  c\n]\n');
@@ -175,6 +175,36 @@ test('the reader says where each node is', () => {
   });
   assert.deepEqual(places, ['a 1:4', 'b 2:10', '/b 2:10', 'c 4:6', '/c 4:12', 'd 4:14', '/d 4:14',
     '/a 5:4']);
+});
+
+test('comments are written as in C', () => {
+  const same = [
+    ['a[//c\n//\t\n//  d e\r"x"//f\r\n]//', 'a[/* c *//**//* d e */"x"/* f */]/**/'],
+    ['a[/*1\r\n2\r3*/]', 'a[/*1\n2\n3*/]'],
+    ['a[//*\\/ */ x\n]', 'a[/* *\\\\/ *\\/ x */]'], // Nothing after // is an escape.
+    ['a [ /*c*/ b /*d*/ "t" ]', 'a[/*c*/b/*d*/"t"]'],
+  ];
+  for (const [xon, minified] of same) {
+    assert.equal(copy(xon, { minified: true }), minified);
+    assert.equal(copy(minified, { minified: true }), minified);
+  }
+  const texts = ['', ' why ', '*/', '*\\/', '*\\\\/', '\\n \\', '/*', '//', '"', '*', ' one\n two '];
+  for (const text of texts) {
+    const xon = toXon(`<a><!--${text}--></a>`, { minified: true });
+    assert.equal(toXml(xon), `<a><!--${text}--></a>\n`);
+    assert.equal(xmlEvents(`<a><!--${text}--></a>`)[1], `comment | ${text}`);
+  }
+  assert.equal(toXon('<a><!--*/ *\\/--></a>', { minified: true }), 'a[/**\\/ *\\\\/*/]');
+});
+
+test('a comment has no place inside the start of an element', () => {
+  for (const wrong of ['a/*c*/[b]', 'a//c\n//d\n[b]', 'a /*c*/ x="1"', 'a x=/*c*/"1"', 'a[?p/*c*/"d"]',
+    '!doctype a[!element a/*c*/"ANY"]a']) {
+    assert.throws(() => copy(wrong), /Move it in front/, wrong);
+  }
+  assert.throws(() => copy('a[# "c"]'), /written \/\* text \*\//);
+  assert.throws(() => copy('a[/* *\\/ ]'), /line 1 never closes/);
+  assert.throws(() => copy('a // ---'), /can't contain "--"/);
 });
 
 test('mistakes say where they are', () => {
@@ -332,7 +362,7 @@ test('a DOM gets everything it has room for, and says what it has not', { skip }
   assert.equal(fromDom(document), toXon(sample));
 
   const everything = '!document version="1.0"\n!doctype a system="a.dtd" ['
-    + ' !attribute a b type="CDATA" default="1" # "c" ]\na [ &gone "x" ]\n';
+    + ' !attribute a b type="CDATA" default="1" /*c*/ ]\na [ &gone "x" ]\n';
   assert.deepEqual(toDom(everything, implementation).lost, [
     { what: 'declaration', names: ['version'] },
     { what: 'layout', names: ['spacing between nodes'] },

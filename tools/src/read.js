@@ -8,6 +8,7 @@ import {
   XML_NS, XMLNS_NS, isSpace, isHigh, isLow, hex, isChar, isNameStart, isNamePart, isNcName,
   commentProblem, instructionProblem, externalIdProblem, documentProblem, DtdSyntax,
 } from './chars.js';
+import { Ahead, commentValue, isComment, lineComment, lineEnd } from './ahead.js';
 
 export const END = -1;
 export const QUOTE = 0x22;
@@ -16,6 +17,7 @@ export const CLOSE = 0x5d;
 const EQUALS = 0x3d;
 const COLON = 0x3a;
 const BACKSLASH = 0x5c;
+const HASH = "a comment is written /* text */ in XON, not with a '#'";
 
 /** A mistake, and how far the reader had come when it found it. */
 export class Mistake extends Error {
@@ -62,6 +64,7 @@ export class Reader {
   constructor(text) {
     this.text = text;
     this.lines = new Lines(text);
+    this.ahead = new Ahead(text);
     this.pos = 0;
     /** A name that turned out to be no attribute's, so the next element's: { name, after }. */
     this.nextElement = null;
@@ -115,6 +118,15 @@ export class Reader {
 
   whitespace() {
     while (isSpace(this.peek())) this.pos++;
+  }
+
+  /** Reads the whitespace inside the start of an element or a declaration, where no comment can be. */
+  inside() {
+    this.whitespace();
+    if (isComment(this.text, this.pos)) {
+      throw this.error("a comment can't go inside an element's start or a declaration, because XML has"
+        + ' no place for it there. Move it in front');
+    }
   }
 
   ncName(what) {
@@ -180,11 +192,15 @@ export class Reader {
         value += text.slice(from, this.pos) + this.low();
         from = this.pos;
       } else if (!isChar(c, false)) {
-        throw this.error(`the character ${hex(c)} ` + (this.xml11 && c !== 0 && c < 0x20
-          ? 'has to be escaped' : "can't appear in XML"));
+        this.badCharacter(c);
       }
     }
     throw this.error(`the text that opened on line ${this.lines.at(start).line + 1} never closes`);
+  }
+
+  badCharacter(c) {
+    throw this.error(`the character ${hex(c)} ` + (this.xml11 && c !== 0 && c < 0x20
+      ? 'has to be escaped' : "can't appear in XML"));
   }
 
   /** The other half of a surrogate pair, which may be raw or escaped like the first. */
@@ -258,8 +274,9 @@ export class Reader {
     if (this.parent.kind === 'doctype') return this.declarationItem();
     if (this.nextElement) return this.element();
     const shown = this.text[this.pos];
+    if (isComment(this.text, this.pos)) return this.comment();
     switch (shown) {
-      case '#': return this.comment();
+      case '#': throw this.error(HASH);
       case '?': return this.instruction();
       case '!': return this.prolog();
       case '&': return this.entity();
@@ -303,9 +320,26 @@ export class Reader {
   }
 
   comment() {
-    const start = this.pos++;
-    this.whitespace();
-    const value = this.value();
+    const start = this.pos;
+    const { line } = this.lines.at(start);
+    const toLineEnd = this.text[start + 1] === '/';
+    this.pos += 2;
+    const from = this.pos;
+    const end = toLineEnd ? lineEnd(this.text, from) : this.text.indexOf('*/', from);
+    while (this.pos < (end < 0 ? this.text.length : end)) {
+      const c = this.text.charCodeAt(this.pos++);
+      if (isHigh(c)) {
+        const low = this.peek();
+        if (low !== END) this.pos++;
+        if (!isLow(low)) throw this.error('half of a surrogate pair');
+      } else if (!isChar(c, false)) {
+        this.badCharacter(c);
+      }
+    }
+    if (end < 0) throw this.error(`the comment that opened on line ${line + 1} never closes`);
+    const raw = this.text.slice(from, end);
+    const value = toLineEnd ? lineComment(raw) : commentValue(raw);
+    if (!toLineEnd) this.pos = end + 2;
     this.reject(commentProblem(value, this.xml11));
     this.add('comment', start, { value });
     return true;
@@ -314,7 +348,7 @@ export class Reader {
   instruction() {
     const start = this.pos++;
     const target = this.ncName('a processing instruction target');
-    this.whitespace();
+    this.inside();
     if (this.peek() !== QUOTE) {
       throw this.error(`the processing instruction '${target}' needs its data in quotes, even when`
         + ' that is empty');
@@ -392,7 +426,7 @@ export class Reader {
 
   doctype(start) {
     this.seenDoctype = true;
-    this.whitespace();
+    this.inside();
     const name = this.qName("the doctype's root element name");
     const { attributes, values } = this.options('a doctype', ['public', 'system']);
     this.reject(externalIdProblem(...values, false, this.xml11));
@@ -416,8 +450,9 @@ export class Reader {
       throw this.error('a doctype holds declarations, comments, processing instructions and'
         + ` parameter entity references, not '${this.nextElement.name.text}'`);
     }
+    if (isComment(this.text, this.pos)) return this.comment();
     switch (this.text[this.pos]) {
-      case '#': return this.comment();
+      case '#': throw this.error(HASH);
       case '?': return this.instruction();
       case '&': return this.entity();
       case '!':
@@ -434,12 +469,12 @@ export class Reader {
   declaration() {
     const start = this.pos++;
     const keyword = this.ncName('a declaration');
-    this.whitespace();
+    this.inside();
     const node = { keyword, names: [], attributes: [], values: [], value: null };
     switch (keyword) {
       case 'element': {
         node.names.push(this.qName('an element name'));
-        this.whitespace();
+        this.inside();
         const written = this.value();
         node.value = DtdSyntax.compact(written);
         this.reject(DtdSyntax.modelProblem(node.value));
@@ -463,7 +498,7 @@ export class Reader {
 
   attributeDeclaration(node) {
     const element = this.qName('an element name');
-    this.whitespace();
+    this.inside();
     const name = this.qName('an attribute name');
     node.names.push(element, name);
     Object.assign(node, this.options('an attribute declaration', ['type', 'use', 'default']));
@@ -484,7 +519,7 @@ export class Reader {
     const start = this.pos;
     const name = this.entityName();
     node.names.push({ text: name, prefix: '', local: name, start, end: this.pos });
-    this.whitespace();
+    this.inside();
     if (this.peek() === QUOTE) {
       node.value = this.value();
       if (!this.externalEntities.has(name)) this.internalEntities.add(name);
@@ -553,17 +588,20 @@ export class Reader {
     const names = new Set();
     this.nextElement = null;
     this.whitespace();
-    while (this.atName()) {
+    while (true) {
+      if (this.ahead.isInsideStart(this.pos)) this.inside();
+      if (!this.atName()) return attributes;
       const start = this.pos;
       const name = this.qName('an attribute name');
       this.whitespace();
+      if (this.text[this.ahead.skipComments(this.pos)] === '=') this.inside();
       if (this.peek() !== EQUALS) {
         this.nextElement = { name, after: this.pos };
         this.pos = start;
         return attributes;
       }
       this.pos++;
-      this.whitespace();
+      this.inside();
       if (names.has(name.text)) throw this.error(`the attribute '${name.text}' appears twice`);
       names.add(name.text);
       const valueStart = this.pos;
@@ -571,7 +609,6 @@ export class Reader {
       attributes.push({ name, value, start, end: this.pos, valueStart, specified: true });
       this.whitespace();
     }
-    return attributes;
   }
 
   /** Adds the attributes that the doctype declares a default for and the element leaves out. */

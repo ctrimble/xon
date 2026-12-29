@@ -10,16 +10,15 @@ import {
 } from './chars.js';
 import { CLOSE, END, Mistake, OPEN, QUOTE, Reader, declaredPrefix } from './read.js';
 import {
-  Placement, Quotes, bareValueEnd, indentation, isAttribute, isStray, lineEnd, skipSpace, spansLines,
-} from './repair.js';
+  comment, commentValue, isComment, isStray, lineComment, lineEnd, skipSpace, spansLines,
+} from './ahead.js';
+import { Placement, Quotes, bareValueEnd, contentEnd, indentation } from './repair.js';
 
 const UNKNOWN = '\ufffd';
 const XML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const CURLY = 'XON has no curly braces. An element is its name, its attributes, and then its children'
   + ' in [ ]';
 const LATE = "expected a node but found '='. Attributes go right after their element's name";
-/** What Java calls whitespace at the end of a text. */
-const TRAILING = /[\t-\r \x1c-\x1f\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+$/;
 
 export function mend(text) {
   return new Mender(text).document();
@@ -28,7 +27,7 @@ export function mend(text) {
 class Mender extends Reader {
   constructor(text) {
     super(text);
-    this.quotes = new Quotes(text);
+    this.quotes = new Quotes(this.ahead);
     this.placement = new Placement(this);
     /** The element that nodes go into. `parent` is only for the prolog, as they come later here. */
     this.into = this.top;
@@ -38,6 +37,8 @@ class Mender extends Reader {
     this.headerEnd = 0;
     /** Where each attribute read lately has its name. */
     this.attributePlaces = new Map();
+    /** Comments found inside the start of an element, which go in front of it. */
+    this.misplacedComments = [];
     this.entityBeingDeclared = null;
     /** Entities whose only declaration was dropped, so that using them is no news. */
     this.droppedEntities = new Set();
@@ -52,6 +53,7 @@ class Mender extends Reader {
     const { top } = this;
     if (this.peek() === 0xfeff) this.begin = ++this.pos;
     while (this.item()) this.first = false;
+    this.placeComments();
     this.placement.end(this.pos);
     top.repairs.sort((a, b) => a.start - b.start || a.end - b.end);
     top.errors = top.repairs.filter((r) => !r.minor);
@@ -65,15 +67,17 @@ class Mender extends Reader {
    * @param minor whether it only follows from another, so that a person needn't hear of it
    */
   report(message, start, end, { place = start, minor = false, ...more } = {}) {
-    this.top.repairs.push({ message, start, end, place, minor, ...more });
+    const repair = { message, start, end, place, minor, ...more };
+    this.top.repairs.push(repair);
+    return repair;
   }
 
   /** Notes a slip in how something is written. The first on a line is enough. */
   slip(message, start = this.here(), end = start + 1, place = start) {
     const { line } = this.lines.at(start);
-    this.report(message, start, Math.min(end, this.text.length),
-      { place, minor: this.slipLines.has(line) });
+    const minor = this.slipLines.has(line);
     this.slipLines.add(line);
+    return this.report(message, start, Math.min(end, this.text.length), { place, minor });
   }
 
   curly() {
@@ -94,6 +98,8 @@ class Mender extends Reader {
   item() {
     this.whitespace();
     if (this.inDoctype) return this.declarationItem();
+    this.placeComments();
+    if (isComment(this.text, this.pos)) return this.comment();
     if (this.nextElement || this.atName()) return this.element();
     const start = this.pos;
     switch (this.text[start]) {
@@ -140,9 +146,11 @@ class Mender extends Reader {
     const start = this.pos;
     do {
       this.pos++;
-    } while (isStray(this.text[this.pos]) && !this.atName());
+    } while (isStray(this.text, this.pos) && !this.atName());
     const dropped = this.text.slice(start, this.pos);
     this.slip(dropped === ',' ? 'children are separated by whitespace, not commas'
+      : dropped.startsWith('*/') ? "this '*/' closes nothing. A comment ends at the first '*/', so it"
+        + " can't hold another comment"
       : dropped === '=' ? LATE : `'${dropped}' starts nothing in XON`, start, this.pos);
     return true;
   }
@@ -188,22 +196,41 @@ class Mender extends Reader {
   }
 
   comment() {
-    const start = this.pos++;
-    const after = this.pos;
-    this.whitespace();
-    let value = '';
-    if (this.peek() === QUOTE) {
-      value = this.value();
+    const { start, value } = this.readComment();
+    this.deliver('comment', start, { value });
+    return true;
+  }
+
+  readComment() {
+    const { text } = this;
+    const start = this.pos;
+    let value;
+    let old = null; // The mistake of writing it as before version 0.4, with a '#'.
+    if (text[start] === '#') {
+      old = this.slip("a comment is written /* text */ in XON, not with a '#'", start);
+      const open = skipSpace(text, start + 1);
+      const quoted = text.charCodeAt(open) === QUOTE;
+      this.pos = quoted ? open : start + 1;
+      value = quoted ? this.string('value') : this.restOfLine();
+    } else if (text[start + 1] === '/') {
+      this.pos += 2;
+      value = this.restOfLine();
     } else {
-      this.slip(`expected text in double quotes but found ${this.show()}`, start);
-      if (this.peek() === END || spansLines(this.text, after, this.pos)) {
-        this.pos = after;
-      } else {
-        const end = lineEnd(this.text, this.pos);
-        const closed = end > this.pos && this.text[end - 1] === '"';
-        const stop = closed ? end - 1 : end;
-        value = this.legal(this.text.slice(this.pos, stop), stop).replace(TRAILING, '');
+      const end = this.ahead.commentEnd(start);
+      this.pos += 2;
+      if (end >= 0) {
+        value = this.between(end - 2);
         this.pos = end;
+      } else {
+        const more = /[[\]=]/.test(text.slice(this.pos));
+        const stop = more ? contentEnd(text, this.pos) : text.length;
+        const { line } = this.lines.at(start);
+        this.slip(`the comment that opened on line ${line + 1} never closes`, start, stop)
+          .repairedAt = stop;
+        this.cutOff ||= !more;
+        value = more ? this.legal(text.slice(this.pos, stop), stop) : this.between(stop);
+        value = lineComment(value);
+        this.pos = stop;
       }
     }
     const legal = this.withoutReferences(
@@ -211,8 +238,61 @@ class Mender extends Reader {
     if (legal !== value) {
       this.report('this comment holds something that XML can\'t, like "--"', start, this.pos);
     }
-    this.deliver('comment', start, { value: legal });
-    return true;
+    if (old) {
+      old.end = this.pos;
+      old.replacement = comment(legal);
+      if (/^.{1,60}$/.test(old.replacement)) {
+        old.message = `a comment is written ${old.replacement} in XON, not with a '#'`;
+      }
+    }
+    return { kind: 'comment', start, end: this.pos, value: legal };
+  }
+
+  restOfLine() {
+    const end = lineEnd(this.text, this.pos);
+    const raw = this.text.slice(this.pos, end);
+    this.pos = end;
+    return lineComment(this.legal(raw, end));
+  }
+
+  /** The text of a comment up to a place. */
+  between(stop) {
+    const raw = this.text.slice(this.pos, stop);
+    this.pos = stop;
+    return this.legal(commentValue(raw), stop);
+  }
+
+  /**
+   * Reads the whitespace inside an element's start or a declaration, and any comments there. XML has no
+   * place for those, so they go in front. Gives the whitespace.
+   */
+  inside() {
+    let from = this.pos;
+    this.whitespace();
+    let space = this.text.slice(from, this.pos);
+    while (isComment(this.text, this.pos)) {
+      const repair = this.report("a comment can't go inside an element's start or a declaration, because"
+        + ' XML has no place for it there. Move it in front', this.pos, this.pos);
+      const found = this.readComment();
+      repair.end = this.pos;
+      from = this.pos;
+      if (this.inDoctype) this.add('comment', found.start, { value: found.value, moved: true });
+      else this.misplacedComments.push(found);
+      this.whitespace();
+      space += this.text.slice(from, this.pos);
+    }
+    return space;
+  }
+
+  placeComments() {
+    for (const { start, end, value } of this.misplacedComments) {
+      this.placement.put({
+        kind: 'aside', offset: start, end, line: this.lines.at(start).line, startsLine: false,
+        indent: 0, empty: false,
+        node: { kind: 'comment', start, end, parent: null, value, moved: true },
+      });
+    }
+    this.misplacedComments = [];
   }
 
   instruction() {
@@ -223,7 +303,7 @@ class Mender extends Reader {
     }
     const target = this.ncName('a processing instruction target');
     const after = this.pos;
-    this.whitespace();
+    if (this.text.charCodeAt(this.ahead.skipComments(after)) === QUOTE) this.inside();
     let value = '';
     if (this.peek() === QUOTE) {
       value = this.value();
@@ -242,6 +322,7 @@ class Mender extends Reader {
       this.report(`the data of '${target}' holds something that XML can't, like "?>" or a space at its`
         + ' start', start, this.pos);
     }
+    this.placeComments();
     this.deliver('instruction', start, { target, value: legal });
     return true;
   }
@@ -313,7 +394,7 @@ class Mender extends Reader {
     }
     const beforeRoot = !this.placement.root;
     if (keyword === 'doctype' && !this.seenDoctype && beforeRoot
-      && this.atName(skipSpace(this.text, end))) {
+      && this.atName(this.ahead.skipComments(end))) {
       this.doctype(start);
       return true;
     }
@@ -338,14 +419,14 @@ class Mender extends Reader {
       if (text.charCodeAt(next) === QUOTE) {
         this.pos = next;
         this.string('value');
-      } else if (isAttribute(text, this.pos)) {
+      } else if (this.ahead.isAttribute(this.pos)) {
         this.pos = next;
         const name = this.qName('a name');
-        this.whitespace();
+        this.inside();
         this.pos++;
         this.attributeValue(name);
       } else if (this.lines.at(next).line === line
-        && (isStray(text[next]) || (text[next] === '&' && this.inDoctype))) {
+        && (isStray(text, next) || (text[next] === '&' && this.inDoctype))) {
         this.pos = next + 1;
       } else {
         return;
@@ -361,6 +442,10 @@ class Mender extends Reader {
       if (c === END) return;
       if (c === QUOTE) {
         this.string('value');
+        continue;
+      }
+      if (isComment(this.text, this.pos)) {
+        this.readComment();
         continue;
       }
       this.pos++;
@@ -393,7 +478,7 @@ class Mender extends Reader {
 
   doctype(start) {
     this.seenDoctype = true;
-    this.whitespace();
+    this.inside();
     const name = this.qName("the doctype's root element name");
     const { attributes, values } = this.options('a doctype', ['public', 'system']);
     const problem = externalIdProblem(...values, false, this.xml11);
@@ -403,6 +488,7 @@ class Mender extends Reader {
       values.fill(null);
     }
     this.undeclaredEntitiesAllowed = values[1] !== null && !this.standalone;
+    this.placeComments();
     const node = this.add('doctype', start, {
       name, attributes, values, children: [], open: -1, close: -1, end, bindings: this.top.bindings,
     });
@@ -430,6 +516,8 @@ class Mender extends Reader {
       return true;
     }
     switch (this.text[start]) {
+      case '/':
+        return isComment(this.text, start) ? this.comment() : this.dropStray();
       case '#': return this.comment();
       case '?': return this.instruction();
       case '&': return this.entity();
@@ -516,12 +604,13 @@ class Mender extends Reader {
     if (!this.nextElement && (this.peek() === OPEN || this.text[this.pos] === '{')) {
       if (this.text[this.pos] === '{') this.curly();
       open = this.pos++;
-      if (isAttribute(this.text, this.pos)) {
-        this.whitespace();
+      if (this.ahead.isAttribute(this.ahead.skipComments(this.pos))) {
+        this.inside();
         this.slip(`attributes go in front of the '[' of '${name.text}'`);
         this.attributes(attributes);
       }
     }
+    this.placeComments();
     this.put('start', start, {
       kind: 'element', name, attributes, children: [], open, close: -1,
       end: Math.max(end, open + 1, attributes.at(-1)?.end ?? 0),
@@ -537,6 +626,7 @@ class Mender extends Reader {
     this.slip(LATE, start, this.pos);
     const attribute = this.attributeValue(name);
     if (declaredPrefix(name.text) !== null) return true;
+    this.placeComments();
     this.put('start', start, {
       kind: 'element', name, attributes: [], children: [], open: -1, close: -1, end: attribute.end,
     });
@@ -558,11 +648,13 @@ class Mender extends Reader {
     this.whitespace();
     this.headerEnd = headerEnd ?? this.pos;
     while (true) {
+      if (this.ahead.isInsideStart(this.pos)) this.inside();
       const c = this.text[this.pos];
       if (this.atName()) {
         const start = this.pos;
         const name = this.qName('an attribute name');
         this.whitespace();
+        if (this.text[this.ahead.skipComments(this.pos)] === '=') this.inside();
         if (this.text[this.pos] !== '=') {
           this.nextElement = { name, after: this.pos };
           this.pos = start;
@@ -577,7 +669,7 @@ class Mender extends Reader {
           attributes.push(attribute);
           names.add(name.text);
         }
-      } else if (isStray(c) && c !== '=') {
+      } else if (isStray(this.text, this.pos) && c !== '=') {
         this.dropStray();
       } else if (this.isStrayBeforeAttribute(c)) {
         this.slip(`'${c}' doesn't belong in front of an attribute`);
@@ -592,7 +684,9 @@ class Mender extends Reader {
 
   /** Whether the character can only be a slip, since an attribute follows it. */
   isStrayBeforeAttribute(c) {
-    if (c === undefined || !'=?!&]}'.includes(c) || !isAttribute(this.text, this.pos + 1)) return false;
+    if (c === undefined || !'=?!&]}'.includes(c) || !this.ahead.isAttribute(this.pos + 1)) {
+      return false;
+    }
     if (c === '=') return true;
     return c === ']' || c === '}' ? !this.inDoctype && !this.placement.root
       : isSpace(this.text.charCodeAt(this.pos + 1));
@@ -603,7 +697,7 @@ class Mender extends Reader {
     const { text } = this;
     const { start } = name;
     const after = this.pos;
-    this.whitespace();
+    const gap = this.inside();
     const valueStart = this.pos;
     const attribute = (value) =>
       ({ name, value, start, end: this.pos, valueStart, specified: true });
@@ -613,7 +707,7 @@ class Mender extends Reader {
       this.checkSeparated();
       return read;
     }
-    const sameLine = !spansLines(text, after, valueStart);
+    const sameLine = !/[\r\n]/.test(gap);
     const problem = `expected text in double quotes but found ${this.show()}`;
     if (text[valueStart] === "'") {
       const end = text.indexOf("'", valueStart + 1);

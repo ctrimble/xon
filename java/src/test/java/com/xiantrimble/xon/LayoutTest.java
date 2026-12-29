@@ -70,10 +70,10 @@ class LayoutTest {
       "a [|b||||c|d||e|]~a [|  b||  c|  d||  e|]",
       "a [|b|c|]~a [|  b|  c|]",
       "||a||~a",
-      "!document version=\"1.0\"|||# \"c\"||a|| ||?p \"q\"||"
-          + "~!document version=\"1.0\"||# \"c\"||a||?p \"q\"",
-      "!doctype a [||!element a \"ANY\"||# \"c\"|!notation n public=\"p\"|||]|a"
-          + "~!doctype a [|  !element a \"ANY\"||  # \"c\"|  !notation n public=\"p\"|]|a",
+      "!document version=\"1.0\"|||/*c*/||a|| ||?p \"q\"||"
+          + "~!document version=\"1.0\"||/*c*/||a||?p \"q\"",
+      "!doctype a [||!element a \"ANY\"||/*c*/|!notation n public=\"p\"|||]|a"
+          + "~!doctype a [|  !element a \"ANY\"||  /*c*/|  !notation n public=\"p\"|]|a",
       // Where the node would have stayed on the line
       "a [ \"t\" ||b [ \"u\" ] \"v\" c [ \"w\" ] ]"
           + "~a [ \"t\"||  b [ \"u\" ]|  \"v\"|  c [ \"w\" ]|]",
@@ -218,7 +218,7 @@ class LayoutTest {
         a [
           b
 
-          # "c"
+          /*c*/
           d x="1" [ "t" i [ "u" ] "\\n\\n  " i [ "v" ] ]
 
           e xml:space="preserve" [ "\\n\\n    "
@@ -465,7 +465,7 @@ class LayoutTest {
       "<p>a<b x='1'/>c<i>d</i></p> ~ p [ \"a\" b x=\"1\"|  \"c\"|  i [ \"d\" ]|]|",
       "<p>a<b x='1'/> <i/></p> ~ p [ \"a\" b x=\"1\"|  \" \"|  i|]|",
       "<p>a<b>c</b> d</p> ~ p [ \"a\" b [ \"c\" ] \" d\" ]|",
-      "<p><!--a-->b<?c d?>e</p> ~ p [|  # \"a\"|  \"b\"|  ?c \"d\"|  \"e\"|]|",
+      "<p><!--a-->b<?c d?>e</p> ~ p [|  /*a*/|  \"b\"|  ?c \"d\"|  \"e\"|]|",
       "<p>|  <b/>|  <i/>|</p> ~ p [ \"\\n  \"|  b \"\\n  \"|  i \"\\n\"|]|",
   })
   void textAfterAnEmptyElementStartsALine(String xml, String xon) throws Exception {

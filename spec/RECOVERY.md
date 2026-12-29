@@ -28,8 +28,9 @@ up to the end of the file, or for 65,536 characters, the string stands.
 **Where should it end?** Otherwise, or once anything has been repaired, compare these places to end it:
 
 1. **Where it does now,** if it closes at all.
-2. **At the end of its first line,** if it holds a line break or never closes. Leave out whitespace
-   there, a `[`, and any `]` that has no `[` in the string.
+2. **At the end of its first line,** if it holds a line break or never closes. Leave out a comment there,
+   if it comes after whitespace or a bracket, ends on that line and has nothing after it. Then leave out
+   whitespace, a `[`, and any `]` that has no `[` in the string.
 3. **In front of any brackets at its end:** `id="dune [ ` becomes `dune`.
 4. **In front of `name =` or `name [` at its end,** and any `]` before that: `id="dune pages=` becomes
    `dune`, and `"Dune ] author [ ` becomes `Dune`.
@@ -44,8 +45,10 @@ If no quote follows at all, and what is left has no `[`, `]` or `=` in it, the f
 the string, and the string runs to the end.
 
 "Which token follows which" is: a `[` only after a name or an attribute, an `=` only after a name that
-can be an attribute, a string after `=`, `#` and `?target`, whitespace between a value and a name or a
-string, and no character that starts nothing. When comparing places, a value without quotes is fine.
+can be an attribute, a string after `=` and `?target`, whitespace between a value and a name or a string,
+no comment that never closes, and no character that starts nothing. A comment counts as one token,
+whatever is in it, and after it comes no `[` and no attribute. When comparing places, a value without
+quotes is fine, and so is a `#`, with what it is read as in section 2.
 Escapes, namespaces and the balance of brackets don't count.
 
 ## 2. Small mistakes
@@ -69,7 +72,10 @@ Each of these is settled where it stands.
 | Element with the prefix `xmlns` | Its name without the prefix |
 | Declaration that XML forbids, as `xmlns:p=""` in version 1.0 | Dropped |
 | `p:` with no name after it | `p` |
-| `#` without a string | The rest of the line is the comment, less any brackets at its end as in place 2 for strings, and then less a quote |
+| `# "text"`, as comments were before version 0.4 | `/*text*/` |
+| Any other `#` | The rest of the line is a comment, as after `//` |
+| Comment inside an element's start, or inside a declaration or an instruction | It goes in front, in its order. See below |
+| `/*` that never closes | If a `[`, `]` or `=` comes after it, the rest of its line is the comment, less any brackets at its end as in place 2 for strings. Otherwise the file was cut off inside it, and the rest of the file is. Either way its text gets one space on each side, as after `//` |
 | `--` in a comment, or `-` at its end | `- -`, and a space at the end |
 | `?target` without a string | `?target ""` |
 | `?>` in an instruction, whitespace at its start | `? >`, and the whitespace dropped |
@@ -81,6 +87,24 @@ Each of these is settled where it stands.
 | `}` | `]` |
 | Any other `{`, and any other character that starts nothing, such as `,` | Dropped. Characters like that side by side are one mistake |
 | In front of one of the element's attributes: a `=` after a value, a `?`, `!` or `&` with a space after it, or a `]` with nothing open | Dropped, and the attribute belongs to the same element |
+
+### Comments inside a start
+
+XML has no place for a comment between an element's name and its `[`. A reader can tell that it is in one
+as soon as it gets to a comment there: it looks past that comment, and any more right behind it, and if
+a `[`, a `{` or an attribute follows, the element's start isn't over. So nothing has to be held back:
+the element hasn't been sent yet, and the comments go out first.
+
+- `li /* why */ id="x"` becomes `/* why */ li id="x"`, and so does `li id=/* why */"x"`.
+- `p // why` with a `[` on the next line becomes `/* why */ p [`.
+- `a [ /* why */ x="1" b ]` becomes `/* why */ a x="1" [ b ]`, since the attribute belongs to `a`.
+- `a /* why */ b` is valid. The comment is between two elements.
+- In `!doctype`, a declaration or a `?target`, the comment goes in front of that. In `!document` it goes
+  after, since nothing can be in front.
+
+A comment also counts as inside where a value has to come, after an attribute's `=`, and where a
+declaration or a `!doctype` still needs a name or a string, whatever comes instead. After a `?target` it
+does only if a string follows. Any other comment stays where it is.
 
 ## 3. The prolog
 
@@ -165,9 +189,10 @@ it, and the message says where it was added:
 - a missing closing quote: the opening one
 - a value without quotes, or none: the attribute's name
 - missing whitespace: what it is missing in front of
+- a comment in the wrong place, or one that never closes: the comment
 
 ## Examples
 
-[broken.jsonl](../java/samples/broken.jsonl) has about 450 broken documents, one to a line, with the
+[broken.jsonl](../java/samples/broken.jsonl) has about 500 broken documents, one to a line, with the
 document that the Java reader makes of each and the places it reports. The test class `Recovery` writes
 such files, with thousands of cases, for comparing another reader with this one.

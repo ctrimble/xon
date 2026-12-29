@@ -58,6 +58,7 @@ test('its places are in order, and inside each other', () => {
       assert.ok(node.start <= node.end && node.end <= input.length);
       let last = node.start;
       for (const child of node.children ?? []) {
+        if (child.moved || child.early) continue; // These were somewhere else.
         assert.ok(child.start >= last && child.end <= node.end, JSON.stringify(input));
         last = child.start;
       }

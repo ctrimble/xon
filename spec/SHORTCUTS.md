@@ -2,6 +2,7 @@
 
 Three sketches, measured but not built, and left out. The percentages compare minified files with and
 without the shortcut, and then the same after gzip. They were measured on version 0.2.
+Nothing that has changed since, such as the comments of 0.4, makes a difference to them.
 
 ## 1. Tables
 

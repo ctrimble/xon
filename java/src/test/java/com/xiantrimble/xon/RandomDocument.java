@@ -147,7 +147,14 @@ final class RandomDocument {
   }
 
   private void comment() throws SAXException {
-    char[] text = plain(5).toCharArray();
+    StringBuilder s = new StringBuilder(plain(5));
+    while (chance(3)) {
+      s.append(pick("*/", "*\\/", "*\\\\/", "*", "/", "\\", "//", "/*", " ", "\n", "\"", "x"));
+    }
+    if (chance(4)) {
+      s = new StringBuilder(" " + s.toString().replace('\n', ' ').strip() + " ");
+    }
+    char[] text = s.toString().toCharArray();
     out.comment(text, 0, text.length);
   }
 

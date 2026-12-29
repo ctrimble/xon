@@ -1,4 +1,5 @@
 /** What an editor asks about a file, in offsets. server.js turns these into the protocol's words. */
+import { comment, lineEnd, skipSpace, unescaped } from './ahead.js';
 import { isNamePart } from './chars.js';
 import { walk } from './parse.js';
 
@@ -42,12 +43,27 @@ function short(text) {
   return line.length > 60 ? line.slice(0, 59) + '…' : line;
 }
 
-/** The parts that can fold: { startLine, endLine, comment }. The line of the last ']' stays. */
+/**
+ * The parts that can fold: { startLine, endLine, comment }. The line of the last ']' stays. Comments
+ * with // on lines of their own, one below the other, fold as one.
+ */
 export function folds(document) {
   const { lines, text } = document;
   const found = [];
+  let run = null; // the last of these
   for (const node of walk(document)) {
     if (node === document) continue;
+    if (node.kind === 'comment' && text.startsWith('//', node.start)) {
+      const { line } = lines.at(node.start);
+      if (!/^\s*$/.test(text.slice(lines.starts[line], node.start))) continue;
+      if (run?.endLine !== line - 1 || run.parent !== node.parent) {
+        run = { startLine: line, endLine: line, comment: true, parent: node.parent };
+      } else {
+        if (run.startLine === run.endLine) found.push(run);
+        run.endLine = line;
+      }
+      continue;
+    }
     const startLine = lines.at(node.start).line;
     let endLine = lines.at(Math.max(node.start, node.end - 1)).line;
     if (node.close >= 0) {
@@ -60,6 +76,41 @@ export function folds(document) {
 }
 
 /**
+ * Puts the lines from one place to another in a comment, or takes them out of the one they are in:
+ * { start, end, text }. A comment in those lines is escaped, so that doing it again gives them back.
+ * What editors do by themselves would leave the marks of the inner one out.
+ */
+export function toggleComment(document, from, to) {
+  const { lines, text } = document;
+  const first = lines.starts[lines.at(from).line];
+  let last = lines.at(to);
+  if (to > from && last.column === 0) last = lines.at(to - 1); // Nothing of that line is selected.
+  let end = lineEnd(text, lines.starts[last.line]);
+  let start = Math.min(skipSpace(text, first), end);
+  end = start + text.slice(start, end).trimEnd().length;
+
+  const comments = [...walk(document)]
+    .filter((n) => n.kind === 'comment' && n.start <= end && start <= n.end);
+  const alone = (n) => /^\s*$/.test(text.slice(lines.starts[lines.at(n.start).line], n.start))
+    && /^\s*$/.test(text.slice(n.end, lineEnd(text, n.end)));
+  const around = comments.find((n) => n.start <= start && end <= n.end && alone(n)
+    && /^\/\*[^]*\*\/$/.test(text.slice(n.start, n.end)));
+  if (around) {
+    const raw = text.slice(around.start + 2, around.end - 2).replace(/^ /, '').replace(/ $/, '');
+    return { start: around.start, end: around.end, text: unescaped(raw) };
+  }
+  const written = text.slice(start, end);
+  if (written !== '' && written.split(/\r\n?|\n/).every((l) => /^\s*(?:\/\/|$)/.test(l))) {
+    return { start, end, text: written.replace(/^([ \t]*)\/\/ ?/gm, '$1') };
+  }
+  for (const n of comments) {
+    start = Math.min(start, n.start);
+    end = Math.max(end, n.end);
+  }
+  return { start, end, text: comment(` ${text.slice(start, end)} `) };
+}
+
+/**
  * The element names that could go here: { start, end, names }, or null where no element can be. Names
  * that are used under the same parent come first.
  */
@@ -69,7 +120,7 @@ export function elementNames(document, offset) {
   while (start > 0 && (isNamePart(before(text, start)) || text[start - 1] === ':')) {
     start -= before(text, start) > 0xffff ? 2 : 1;
   }
-  if ('&?!%#='.includes(text[start - 1] ?? ' ')) return null;
+  if ('&?!%#=/'.includes(text[start - 1] ?? ' ')) return null;
   const parent = blockAt(document, start);
   if (parent === null || (parent === document && document.root && document.root.start !== start)) {
     return null;
@@ -100,6 +151,7 @@ function blockAt(document, offset) {
   let block = document;
   while (true) {
     const inside = block.children.find((n) => n.start < offset && offset < n.end
+      || (n.kind === 'comment' && offset === n.end && document.text.startsWith('//', n.start))
       || (n.close === -1 && n.open >= 0 && n.start < offset && offset <= n.end));
     if (!inside) return block;
     if (inside.kind !== 'element' || inside.open < 0 || offset <= inside.open) {

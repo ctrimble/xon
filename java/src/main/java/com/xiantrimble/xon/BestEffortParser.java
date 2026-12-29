@@ -58,6 +58,8 @@ final class BestEffortParser extends XonParser {
   private boolean broken;
   /** Where each attribute read lately has its name. */
   private final Map<String, Name> attributePlaces = new HashMap<>();
+  /** Comments found inside the start of an element, which go in front of it. */
+  private final List<Item> misplacedComments = new ArrayList<>();
   private String entityBeingDeclared;
   /** Entities whose only declaration was dropped, so that using them is no news. */
   private final Set<String> droppedEntities = new HashSet<>();
@@ -97,6 +99,7 @@ final class BestEffortParser extends XonParser {
     while (step()) {
       first = false;
     }
+    placeComments();
     placement.end(line, column);
     locate();
     content.endDocument();
@@ -126,6 +129,7 @@ final class BestEffortParser extends XonParser {
   }
 
   private boolean step() throws IOException, SAXException {
+    placeComments();
     gap();
     int c = peek();
     if (nextElement != null || XmlChars.isNameStart(peekCodePoint())) {
@@ -137,6 +141,13 @@ final class BestEffortParser extends XonParser {
         return false;
       }
       case '#' -> comment();
+      case '/' -> {
+        if (atComment()) {
+          comment();
+        } else {
+          dropStray();
+        }
+      }
       case '?' -> instruction();
       case '&' -> entity();
       case '!' -> prolog();
@@ -172,9 +183,11 @@ final class BestEffortParser extends XonParser {
     return true;
   }
 
-  /** Whether the character starts nothing at all. */
-  private static boolean isStray(int c) {
-    return c != END && !XmlChars.isWhitespace(c) && "\"[]{}#?!&".indexOf(c) < 0;
+  /** Whether the character so many ahead starts nothing at all. */
+  private boolean isStray(int ahead) throws IOException {
+    int c = at(ahead);
+    return c != END && !XmlChars.isWhitespace(c) && "\"[]{}#?!&".indexOf(c) < 0
+        && !isComment(ahead);
   }
 
   /** Drops characters that start nothing, up to the next that may start something. */
@@ -184,7 +197,7 @@ final class BestEffortParser extends XonParser {
     StringBuilder dropped = new StringBuilder();
     do {
       dropped.append((char) next());
-    } while (isStray(peek()) && !XmlChars.isNameStart(peekCodePoint()));
+    } while (isStray(0) && !XmlChars.isNameStart(peekCodePoint()));
     repair(startLine, startColumn, "'" + dropped + "' starts nothing in XON. Dropped"
         + (dropped.toString().equals(",") ? ". Whitespace is what separates children" : ""));
   }
@@ -235,14 +248,14 @@ final class BestEffortParser extends XonParser {
       if (peek() == '{') {
         repair("XON has no curly braces. Read as a '['");
       }
-      boolean inside = isAttribute(1);
+      boolean inside = isAttribute(skipComments(1));
       next();
       spaceSkipped = false;
       headerEndLine = line;
       headerEndColumn = column;
       block = true;
       if (inside) {
-        String space = whitespace();
+        String space = inside();
         repair("attributes go in front of the '['. Read as attributes of '" + name.qName() + "'");
         attributes(attributes, space, headerEndLine, headerEndColumn);
       }
@@ -250,17 +263,11 @@ final class BestEffortParser extends XonParser {
     Item node = new Item(Item.Kind.START, name.line(), name.column(), headerEndLine,
         headerEndColumn, block ? null : "", name, attributes,
         name.startsLine(), width(name.indent()));
+    placeComments();
     placement.put(node);
     if (!block) {
       placement.put(Item.impliedEnd(headerEndLine, headerEndColumn));
     }
-  }
-
-  /** Whether an attribute is so many characters ahead, after any whitespace. */
-  private boolean isAttribute(int ahead) throws IOException {
-    int i = skipSpace(ahead);
-    int end = nameEnd(i);
-    return end > i && at(skipSpace(end)) == '=';
   }
 
   /** An attribute where there can't be one. It stays in its place, as an element with text. */
@@ -274,6 +281,7 @@ final class BestEffortParser extends XonParser {
     }
     repair(name.line(), name.column(), "the attribute '" + name.qName() + "' isn't right after its"
         + " element's name. Read as an element of that name");
+    placeComments();
     placement.put(new Item(Item.Kind.START, name.line(), name.column(), name.endLine(),
         name.endColumn(), null, name, new ArrayList<>(), name.startsLine(),
         width(name.indent())));
@@ -300,9 +308,15 @@ final class BestEffortParser extends XonParser {
     headerEndLine = endLine;
     headerEndColumn = endColumn;
     while (true) {
+      if (isInsideStart()) {
+        space += inside();
+      }
       if (XmlChars.isNameStart(peekCodePoint())) {
         Name name = name("an attribute name");
         String after = whitespace();
+        if (at(skipComments(0)) == '=') {
+          after += inside();
+        }
         if (peek() != '=') {
           nextElement = name;
           afterNextElement = after;
@@ -317,7 +331,7 @@ final class BestEffortParser extends XonParser {
           repair(name.line(), name.column(),
               "the attribute '" + name.qName() + "' appears twice. The first one stays");
         }
-      } else if (isStray(peek()) && peek() != '=') {
+      } else if (isStray(0) && peek() != '=') {
         dropStray();
       } else if (isStrayBeforeAttribute(peek())) {
         repair("a stray '" + (char) peek() + "' in front of an attribute. Dropped");
@@ -340,7 +354,7 @@ final class BestEffortParser extends XonParser {
   }
 
   private String attributeValue(Name name) throws IOException, SAXException {
-    String gap = whitespace();
+    String gap = inside();
     int c = peek();
     if (c == '"') {
       String value = string(Kind.ATTRIBUTE);
@@ -474,27 +488,37 @@ final class BestEffortParser extends XonParser {
 
   @Override
   void comment() throws IOException, SAXException {
+    deliver(readComment());
+  }
+
+  private Item readComment() throws IOException, SAXException {
     Item node = startOf(Item.Kind.COMMENT);
     int startLine = line;
     int startColumn = column;
-    next();
-    String gap = whitespace();
     String text;
-    if (peek() == '"') {
-      text = value();
-    } else {
-      repair(startLine, startColumn, "a comment goes in double quotes");
-      boolean sameLine = gap.indexOf('\n') < 0 && gap.indexOf('\r') < 0;
-      if (sameLine && peek() != END) {
-        int end = lineEnd(0);
-        boolean closed = end > 0 && at(end - 1) == '"';
-        text = raw(closed ? end - 1 : end).stripTrailing();
-        if (closed) {
-          next();
-        }
+    if (peek() == '#') {
+      repair(startLine, startColumn, "a comment is written /* text */ in XON, not with a '#'");
+      next();
+      if (at(skipSpace(0)) == '"') {
+        whitespace();
+        text = string(Kind.VALUE);
       } else {
-        text = "";
-        leave(gap);
+        text = restOfLine();
+      }
+    } else {
+      boolean marks = at(1) == '*';
+      int end = marks ? commentEnd(0) : 0;
+      skip(2);
+      if (!marks) {
+        text = restOfLine();
+      } else if (end >= 0) {
+        text = commentText(offset + end - 4);
+        skip(2);
+      } else {
+        repair(startLine, startColumn, "this comment never closes. Read as "
+            + (holdsStructure(0) ? "the rest of the line" : "the rest of the document"));
+        text = holdsStructure(0) ? lineComment(raw(lineEnd(0, false)))
+            : lineComment(commentText(offset + lengthToEnd(0)));
       }
     }
     String legal = text.replace('\r', '\n').replaceAll("-(?=-)", "- ").replaceAll("-\\z", "- ");
@@ -502,7 +526,68 @@ final class BestEffortParser extends XonParser {
     if (!legal.equals(text)) {
       repair(startLine, startColumn, "this comment holds something that XML can't, like \"--\"");
     }
-    deliver(ended(node, legal));
+    return ended(node, legal);
+  }
+
+  private void skip(int characters) throws IOException {
+    for (int i = 0; i < characters; i++) {
+      next();
+    }
+  }
+
+  private String restOfLine() throws IOException, SAXException {
+    int end = 0;
+    while (at(end) != END && at(end) != '\n' && at(end) != '\r') {
+      end++;
+    }
+    return lineComment(raw(end));
+  }
+
+  /** The text of a comment up to a position, with its escapes resolved. */
+  private String commentText(long stop) throws IOException, SAXException {
+    StringBuilder text = new StringBuilder();
+    while (offset < stop) {
+      int c = next();
+      if (c == '\r') {
+        if (peek() == '\n' && offset < stop) {
+          next();
+        }
+        c = '\n';
+      }
+      text.append((char) c);
+      if (c == '*') {
+        text.append("\\".repeat(Math.max(0, commentEscape() - 1)));
+      }
+    }
+    return legal(text);
+  }
+
+  /**
+   * The whitespace inside an element's start or a declaration, and any comments there. XML has no
+   * place for those, so they go in front.
+   */
+  @Override
+  String inside() throws IOException, SAXException {
+    StringBuilder space = new StringBuilder(whitespace());
+    while (atComment()) {
+      repair("a comment can't go inside an element's start or a declaration. Moved in front");
+      Item comment = readComment();
+      if (inDoctype) {
+        send(comment); // The declaration around it is sent once it has been read.
+      } else {
+        misplacedComments.add(new Item(comment.kind(), comment.startLine(), comment.startColumn(),
+            comment.line(), comment.column(), comment.text(), null, null, false, 0));
+      }
+      space.append(whitespace());
+    }
+    return space.toString();
+  }
+
+  private void placeComments() throws SAXException {
+    for (Item comment : misplacedComments) {
+      deliver(comment);
+    }
+    misplacedComments.clear();
   }
 
   @Override
@@ -518,6 +603,9 @@ final class BestEffortParser extends XonParser {
     String target = ncName("a target");
     Name name = new Name(target, startLine, startColumn, "", false, line, column);
     String gap = whitespace();
+    if (at(skipComments(0)) == '"') {
+      gap += inside();
+    }
     String data = "";
     if (peek() == '"') {
       data = value();
@@ -537,6 +625,7 @@ final class BestEffortParser extends XonParser {
       repair(startLine, startColumn, "the data of '" + target + "' holds something that XML can't,"
           + " like \"?>\" or a space at its start");
     }
+    placeComments();
     deliver(new Item(node.kind(), startLine, startColumn, line, column, legal, name, null,
         node.startsLine(), node.indent()));
   }
@@ -628,7 +717,7 @@ final class BestEffortParser extends XonParser {
       return;
     }
     if (keyword.equals("doctype") && !seenDoctype && placement.beforeRoot()) {
-      if (XmlChars.isNameStart(codePointAt(skipSpace(0)))) {
+      if (XmlChars.isNameStart(codePointAt(skipComments(0)))) {
         doctype();
         return;
       }
@@ -663,13 +752,13 @@ final class BestEffortParser extends XonParser {
         whitespace();
         if (c != '"') {
           Name name = name("a name");
-          whitespace();
+          inside();
           next();
           attributeValue(name);
         } else {
           string(Kind.VALUE);
         }
-      } else if (sameLine && (isStray(c) || c == '&' && inDoctype)) {
+      } else if (sameLine && (isStray(i) || c == '&' && inDoctype)) {
         whitespace();
         next();
       } else {
@@ -700,6 +789,10 @@ final class BestEffortParser extends XonParser {
         string(Kind.VALUE);
         continue;
       }
+      if (atComment()) {
+        readComment();
+        continue;
+      }
       next();
       depth += c == '[' ? 1 : c == ']' ? -1 : 0;
       if (c == ']' && depth == 0) {
@@ -710,7 +803,7 @@ final class BestEffortParser extends XonParser {
 
   private void doctype() throws IOException, SAXException {
     seenDoctype = true;
-    whitespace();
+    inside();
     String name = qName("the doctype's root element name");
     Map<String, String> ids = options("a doctype", Set.of("public", "system"));
     String problem =
@@ -731,6 +824,7 @@ final class BestEffortParser extends XonParser {
     } else {
       locate(headerEndLine, headerEndColumn);
     }
+    placeComments();
     lexical.startDTD(name, ids.get("public"), ids.get("system"));
     if (block) {
       inDoctype = true;
@@ -811,6 +905,13 @@ final class BestEffortParser extends XonParser {
       int c = peek();
       switch (c) {
         case '#' -> comment();
+        case '/' -> {
+          if (atComment()) {
+            comment();
+          } else {
+            dropStray();
+          }
+        }
         case '?' -> instruction();
         case '&' -> entity();
         case '!' -> {
@@ -854,47 +955,6 @@ final class BestEffortParser extends XonParser {
   }
 
   // Strings
-
-  /** The character so many ahead of the next one, or END. */
-  private int at(int ahead) throws IOException {
-    return position + ahead < limit || fill(ahead + 1) ? buffer[position + ahead] : END;
-  }
-
-  private int codePointAt(int ahead) throws IOException {
-    int c = at(ahead);
-    int low = c != END && Character.isHighSurrogate((char) c) ? at(ahead + 1) : END;
-    return low != END && Character.isLowSurrogate((char) low)
-        ? Character.toCodePoint((char) c, (char) low) : c;
-  }
-
-  private int skipSpace(int i) throws IOException {
-    while (XmlChars.isWhitespace(at(i))) {
-      i++;
-    }
-    return i;
-  }
-
-  /** Where the qualified name here ends, or the same place if there is none. */
-  private int nameEnd(int i) throws IOException {
-    int end = ncNameEnd(i);
-    if (end > i && at(end) == ':') {
-      int local = ncNameEnd(end + 1);
-      return local > end + 1 ? local : end;
-    }
-    return end;
-  }
-
-  private int ncNameEnd(int i) throws IOException {
-    int c = codePointAt(i);
-    if (!XmlChars.isNameStart(c)) {
-      return i;
-    }
-    while (XmlChars.isNamePart(c)) {
-      i += Character.charCount(c);
-      c = codePointAt(i);
-    }
-    return i;
-  }
 
   /** Where the string that opens here has its closing quote, or -1. */
   private int closingQuote(int open) throws IOException {
@@ -949,8 +1009,8 @@ final class BestEffortParser extends XonParser {
       }
       mistakeAhead = mistake;
     }
-    if (close < 0 && !holdsStructure()) {
-      return lengthToEnd();
+    if (close < 0 && !holdsStructure(1)) {
+      return lengthToEnd(1);
     }
     int best = close;
     long furthest = close < 0 ? offset : readable(close + 1, kind, true);
@@ -964,7 +1024,7 @@ final class BestEffortParser extends XonParser {
         }
       }
     }
-    return best < 0 ? lengthToEnd() : best;
+    return best < 0 ? lengthToEnd(1) : best;
   }
 
   private boolean isDoubtful(int open, int close) throws IOException {
@@ -980,16 +1040,16 @@ final class BestEffortParser extends XonParser {
     return i;
   }
 
-  private int lengthToEnd() throws IOException {
-    int i = 1;
+  private int lengthToEnd(int from) throws IOException {
+    int i = from;
     while (at(i) != END) {
       i++;
     }
     return i;
   }
 
-  private boolean holdsStructure() throws IOException {
-    for (int i = 1; at(i) != END; i++) {
+  private boolean holdsStructure(int from) throws IOException {
+    for (int i = from; at(i) != END; i++) {
       if (at(i) == '[' || at(i) == ']' || at(i) == '=') {
         return true;
       }
@@ -999,8 +1059,8 @@ final class BestEffortParser extends XonParser {
 
   /** Where else the string may end, best first. Zero stands for a quote that shouldn't be there. */
   private int[] candidates(int close) throws IOException {
-    int line = close < 0 || spansLines(0, close) ? lineEnd(1) : -1;
-    int end = close < 0 ? lengthToEnd() : close;
+    int line = close < 0 || spansLines(0, close) ? lineEnd(1, true) : -1;
+    int end = close < 0 ? lengthToEnd(1) : close;
     int from = Math.max(1, end - STRING_END);
     at(end);
     String tail = new String(buffer, position + from, end - from);
@@ -1013,13 +1073,23 @@ final class BestEffortParser extends XonParser {
     return m.find() ? from + m.start() : -1;
   }
 
-  /** The end of the line, less whitespace and the brackets that were meant to come after it. */
-  private int lineEnd(int from) throws IOException {
+  /**
+   * The end of the line, less whitespace and the brackets that were meant to come after it.
+   *
+   * @param lessComment whether to leave out a comment at the end of the line too
+   */
+  private int lineEnd(int from, boolean lessComment) throws IOException {
     int end = from;
+    if (lessComment) {
+      end = lastComment(from);
+    } else {
+      while (at(end) != END && at(end) != '\n' && at(end) != '\r') {
+        end++;
+      }
+    }
     boolean opened = false;
-    while (at(end) != END && at(end) != '\n' && at(end) != '\r') {
-      opened |= at(end) == '[';
-      end++;
+    for (int i = from; i < end; i++) {
+      opened |= at(i) == '[';
     }
     while (end > from) {
       int last = at(end - 1);
@@ -1034,6 +1104,36 @@ final class BestEffortParser extends XonParser {
       end--;
     }
     return end;
+  }
+
+  /**
+   * Where the line ends, or where the last thing on it starts if that is a comment, after space
+   * or a bracket.
+   */
+  private int lastComment(int from) throws IOException {
+    int checked = from; // A comment that opens before this ends where one did that isn't the last.
+    for (int i = from; ; i++) {
+      if (at(i) == END || at(i) == '\n' || at(i) == '\r') {
+        return i;
+      }
+      if (!isComment(i) || !XmlChars.isWhitespace(at(i - 1)) && "[]".indexOf(at(i - 1)) < 0) {
+        continue;
+      }
+      if (at(i + 1) == '/') {
+        return i;
+      }
+      if (i >= checked && commentEnd(i) >= 0) {
+        checked = commentEnd(i);
+        int after = checked;
+        while (at(after) == ' ' || at(after) == '\t') {
+          after++;
+        }
+        if (!spansLines(i, checked)
+            && (at(after) == END || at(after) == '\n' || at(after) == '\r')) {
+          return i;
+        }
+      }
+    }
   }
 
   /**
@@ -1094,10 +1194,16 @@ final class BestEffortParser extends XonParser {
             afterValue = false;
             declaration = false;
           }
-          case '#' -> {
-            i = stringEnd(skipSpace(i + 1));
+          case '/' -> {
+            i = isComment(i) ? commentEnd(i) : -1;
             attributesMayFollow = false;
-            afterValue = true;
+            afterValue = false;
+            declaration = false;
+          }
+          case '#' -> {
+            i = toDoubt ? hashCommentEnd(i) : -1;
+            attributesMayFollow = false;
+            afterValue = false;
             declaration = false;
           }
           case '?' -> {
@@ -1124,7 +1230,8 @@ final class BestEffortParser extends XonParser {
       if (i < 0) {
         return offset + token;
       }
-      if (toDoubt && at(i - 1) == '"' && isDoubtful(stringStart(token), i - 1)) {
+      boolean string = c != '/' && (c != '#' || at(skipSpace(token + 1)) == '"');
+      if (toDoubt && string && at(i - 1) == '"' && isDoubtful(stringStart(token), i - 1)) {
         return offset + i;
       }
     }
@@ -1132,6 +1239,18 @@ final class BestEffortParser extends XonParser {
       clean = Math.max(clean, offset + i);
     }
     return Long.MAX_VALUE;
+  }
+
+  /** The end of what a {@code #} that shouldn't be there is read as. */
+  private int hashCommentEnd(int i) throws IOException {
+    int open = skipSpace(i + 1);
+    if (at(open) == '"') {
+      return stringEnd(open);
+    }
+    while (at(i) != END && at(i) != '\n' && at(i) != '\r') {
+      i++;
+    }
+    return i;
   }
 
   /** The place after the string that opens here, or -1 if there is none or it never closes. */

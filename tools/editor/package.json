@@ -2,7 +2,7 @@
   "name": "xon",
   "displayName": "XON: XML Object Notation",
   "description": "More information per byte, but not terse. Colors, checks, formatting and an outline for .xon files.",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "publisher": "xiantrimble",
   "private": true,
   "license": "UNLICENSED",
@@ -81,6 +81,22 @@
           "description": "Logs what the editor and the language server say to each other."
         }
       }
-    }
+    },
+    "commands": [
+      {
+        "command": "xon.toggleComment",
+        "title": "Toggle Comment",
+        "category": "XON",
+        "enablement": "editorLangId == xon && !editorReadonly"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "xon.toggleComment",
+        "key": "ctrl+/",
+        "mac": "cmd+/",
+        "when": "editorTextFocus && !editorReadonly && editorLangId == xon"
+      }
+    ]
   }
 }

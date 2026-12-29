@@ -61,10 +61,10 @@ test('formats, with one edit for just what differs', async () => {
 });
 
 test('formatting keeps blank lines between nodes, as one each', async () => {
-  const text = '\n# "top"\n\n\na [\n\n  b\n\n\n\n  c   x="1"\n  d\n\n]\n\n';
+  const text = '\n/* top */\n\n\na [\n\n  b\n\n\n\n  c   x="1"\n  d\n\n]\n\n';
   await client.open(URI, text);
   const edits = await ask('formatting');
-  assert.equal(edited(text, edits), '# "top"\n\na [\n  b\n\n  c x="1"\n  d\n]\n');
+  assert.equal(edited(text, edits), '/* top */\n\na [\n  b\n\n  c x="1"\n  d\n]\n');
   await client.open(URI, edited(text, edits));
   assert.deepEqual(await ask('formatting'), []);
 });
@@ -118,11 +118,50 @@ test('outlines the elements', async () => {
 });
 
 test('folds blocks, and leaves the closing line', async () => {
-  await client.open(URI, 'a [\n  b [\n    c\n  ]\n  # "one\ntwo"\n]\n');
+  await client.open(URI, 'a [\n  b [\n    c\n  ]\n  /* one\ntwo */\n]\n');
   assert.deepEqual(await ask('foldingRange'), [
     { startLine: 0, endLine: 5 }, { startLine: 1, endLine: 2 },
     { startLine: 4, endLine: 5, kind: 'comment' },
   ]);
+});
+
+test('folds comments that follow each other as one', async () => {
+  await client.open(URI, '// one\n// two\n// three\na [\n  // four\n  b // five\n  // six\n]\n');
+  assert.deepEqual(await ask('foldingRange'), [
+    { startLine: 0, endLine: 2, kind: 'comment' }, { startLine: 3, endLine: 6 },
+  ]);
+});
+
+test('offers to rewrite comments from before version 0.4', async () => {
+  const text = 'a [\n  # " one "\n  b # "two */" c\n  # three\n]\n';
+  await client.open(URI, text);
+  const start = at(text, 'one');
+  const [one, all, ...none] =
+    await ask('codeAction', { range: { start, end: start }, context: { diagnostics: [] } });
+  assert.deepEqual(none, []);
+  assert.equal(edited(text, one.edit.changes[URI]), text.replace('# " one "', '/* one */'));
+  assert.equal(edited(text, all.edit.changes[URI]),
+    'a [\n  /* one */\n  b /*two *\\/*/ c\n  /* three */\n]\n');
+  const range = { start: at(text, 'b #'), end: at(text, 'b #') };
+  assert.deepEqual(await ask('codeAction', { range, context: { diagnostics: [] } }), []);
+});
+
+test('the comment key puts lines in a comment and takes them out again', async () => {
+  const toggled = async (text, from, to = from) => {
+    await client.open(URI, text);
+    const range = { start: at(text, from), end: at(text, to) };
+    return edited(text, [await client.request('xon/toggleComment', { textDocument: { uri: URI }, range })]);
+  };
+  const text = 'a [\n  b x="*/" /* one *\\/ */ [ c ] // two\n  d\n  e\n]\n';
+  const line = await toggled(text, 'x=');
+  assert.equal(line, 'a [\n  /* b x="*\\/" /* one *\\\\/ *\\/ [ c ] // two */\n  d\n  e\n]\n');
+  assert.deepEqual((await client.open(URI, line)).map((d) => d.message), []);
+  assert.equal(await toggled(line, 'b x'), text);
+  const lines = await toggled(text, 'd\n', ']\n');
+  assert.equal(lines, text.replace('d\n  e', '/* d\n  e */'));
+  assert.equal(await toggled(lines, 'e */\n]'), text, 'from any of its lines');
+  assert.equal(await toggled('a [\n  // b\n  //c\n]', '//', '//c'), 'a [\n  b\n  c\n]');
+  assert.equal(await toggled('a [\n\n]', '\n]'), 'a [\n/*  */\n]');
 });
 
 test('completes element names that the file uses, those of the same parent first', async () => {
@@ -136,6 +175,8 @@ test('completes element names that the file uses, those of the same parent first
   });
   assert.deepEqual(await ask('completion', { position: at(text, 'A"') }), [], 'not in text');
   assert.deepEqual(await ask('completion', { position: at(text, 'u" [') }), [], 'not in a value');
+  await client.open(URI, 'a [ // b\n]');
+  assert.deepEqual(await ask('completion', { position: { line: 0, character: 8 } }), [], 'not in a comment');
 });
 
 test('renames a prefix, and marks what may not be one', async () => {

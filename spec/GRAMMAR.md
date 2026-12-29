@@ -2,19 +2,30 @@
 
 **More information per byte, but not terse.**
 
-This is version 0.3 of the format. A file's name ends in `.xon`.
+This is version 0.4 of the format. A file's name ends in `.xon`.
 
 XON writes all the information in an XML document without repeating element names. An element is its
-name, its attributes, and then its children in `[ ]`. All text goes in double quotes.
+name, its attributes, and then its children in `[ ]`. All text goes in double quotes, and comments
+are written as in C.
 
-## Design rules
+## Principles
 
-- **The amount of whitespace never carries meaning.** There is whitespace or there isn't, and only
-  what is inside quotes is data.
-- **Attribute order is kept.** A reader reports it and a writer never sorts.
-- **A document settles after one loop.** Read it and write it, and from then on every pass gives the
-  same bytes.
-- **There is one way to write each thing.** That is why there is no shorter form for tables.
+Each one is here for its effect on the people and tools that work with the files.
+
+- **Nothing gets lost.** Whatever information an XML document has, an XON file has too, so converting is
+  safe in both directions. *The rule:* every property of the XML Information Set has a syntax, and
+  anything XML can't hold is an error.
+- **Reformat freely.** Indent a file, wrap it or squeeze it onto one line, and it still says the same
+  thing. *The rule:* the amount of whitespace never carries meaning. There is whitespace or there isn't,
+  and only what is inside quotes or a comment is data.
+- **A diff shows what changed.** The real edit isn't buried under a reshuffle. *The rule:* attribute
+  order is kept. A reader reports it and a writer never sorts.
+- **Open and save without noise.** A tool that only opens and saves a file leaves it alone. *The rule:*
+  a document settles after one loop. Read it and write it, and from then on every pass gives the same
+  bytes.
+- **Every file reads alike.** Whoever or whatever wrote it, a formatted file has one form for each thing.
+  *The rule:* a writer has one way to write each thing. That is why there is no shorter form for tables,
+  and why `//`, which readers take because people will try it, always comes out as `/* */`.
 
 ## Side by side
 
@@ -25,7 +36,7 @@ name, its attributes, and then its children in `[ ]`. All text goes in double qu
 | Text | `<title>Dune</title>` | `title [ "Dune" ]` |
 | Mixed content | `<p>Hello <b>world</b>!</p>` | `p [ "Hello " b [ "world" ] "!" ]` |
 | Text after an empty element | `<p><br/>Hello</p>` | `p [ br "Hello" ]` |
-| Comment | `<!-- why -->` | `# " why "` |
+| Comment | `<!-- why -->` | `/* why */` |
 | Processing instruction | `<?target data?>` | `?target "data"` |
 | Entity left unexpanded | `&chapter2;` | `&chapter2` |
 | Escapes | `a &lt; "b" \` | `"a < \"b\" \\"` |
@@ -57,10 +68,44 @@ Attributes end at the first thing that isn't `name=`. What comes there decides:
 So `li id="x" br "Hello" em [ "Dune" ]` is four siblings: `li`, `br`, the text and `em`. A reader
 needs to look past one name, to see whether an `=` follows it.
 
+## Comments
+
+```
+/* The reading list. Say "hi" to Dune. */
+ul [
+  li [ "Dune" ]   // by Frank Herbert
+]
+```
+
+**`/* text */`** is a comment, and its text is everything in between, exactly: `/* why */` is
+`<!-- why -->`, with both spaces. It can hold line breaks and quotes as they are. Only `*/` would end
+it early, so there is one escape: in a `*`, any number of backslashes and a `/`, the text has one
+backslash less than the file.
+
+| In the text | In the file |
+|---|---|
+| `*/` | `*\/` |
+| `*\/` | `*\\/` |
+| `*\\/` | `*\\\/` |
+| `\n`, `\`, `/*`, `//`, `"` | The same. Nothing else is an escape |
+
+**`// text`** runs to the end of the line or of the file, and is only for reading. It means the same as
+`/* text */`: whatever whitespace is around the text, it gets one space on each side, and with no text
+it is `/**/`. Each `//` is a comment of its own, and nothing in it is an escape. A writer never writes
+one, so `// by Frank Herbert` comes out as `/* by Frank Herbert */`.
+
+**Where they go.** Between nodes, or between the declarations of a DOCTYPE. An element's start, from its
+name to its `[`, can't hold one, and neither can a declaration, because XML has no place for it there.
+So `li /* why */ id="x"` and `li // why` with the `[` on the next line are errors. The comment goes in
+front of the element, or inside its brackets.
+
+**What they can't hold** is what XML's can't: `--`, a `-` at the end, or a control character. A divider
+like `// -----` is therefore an error. `// =====` is fine.
+
 ## Grammar
 
 `NCName` and `Char` are XML's. Whitespace may go between any two tokens below, except inside a
-`QName` and right after `!`, `?`, `&` and `%`.
+`QName`, inside a comment, where it is text, and right after `!`, `?`, `&` and `%`.
 
 ```
 document    = [ properties ] { misc } [ doctype { misc } ] element { misc }
@@ -71,7 +116,8 @@ attributes  = { QName "=" string }
 child       = element | string | misc | reference
 
 misc        = comment | instruction
-comment     = "#" string
+comment     = "/*" { Char } "*/"                         up to the first "*/"
+            | "//" { Char except line breaks }
 instruction = "?" NCName string
 reference   = "&" NCName
 
@@ -94,8 +140,8 @@ Whitespace has to go in two places:
 
 - **Between two names,** or they would be one: `a b`.
 - **Between a value and a name or a string,** where a value is any string that isn't text: an
-  attribute's, a comment, an instruction's data, or a declaration's. So `x="1" y="2"` and
-  `x="1" "text"`, but `"text"em` is fine.
+  attribute's, an instruction's data, or a declaration's. So `x="1" y="2"` and `x="1" "text"`, but
+  `"text"em` is fine, and so is `/* why */em`.
 
 Beyond the grammar:
 
@@ -103,11 +149,12 @@ Beyond the grammar:
 - An instruction always has its string, `""` when it has no data. Otherwise text after it could be
   taken for its data.
 - Strings side by side as children join, so `"a" "b"` is `"ab"`.
-- A string may hold line breaks as they are. A raw CRLF or CR counts as one `\n`, as in XML.
+- A string or a comment may hold line breaks as they are. A raw CRLF or CR counts as one `\n`, as in
+  XML.
 - Namespaces work as in XML: an undeclared prefix is an error, and so is a repeated attribute.
 - Anything XML can't hold is an error, so every valid file converts to XML. Control characters, and
   so `\b` and `\f`, need `version="1.1"`.
-- Curly braces mean nothing outside quotes, and are an error there.
+- Curly braces and `#` mean nothing outside quotes and comments, and are an error there.
 
 ### XML's spaces are text
 
@@ -132,6 +179,7 @@ Otherwise:
 - In an element whose attributes have a line each, every child starts a line.
 - Text after an empty element, a comment or an instruction starts a line of its own. Beside
   `select="@pages"` it would look like another value.
+- A comment is always `/* */`, with its text as it is, line breaks included.
 - Whitespace with a line break in it, which is how XML is indented, goes at the end of the line it
   ends.
 - `[` stays on the line of the last attribute.
@@ -167,7 +215,7 @@ Otherwise:
 | Character | character code | The character, or an escape |
 | | element content whitespace | Follows from `!element` |
 | | parent | Follows |
-| Comment | content | `# "content"` |
+| Comment | content | `/*content*/` |
 | Document type declaration | system and public identifier | `!doctype name public="…" system="…"` |
 | | children | `?target "content"` among the declarations |
 | Unparsed entity | name, identifiers, notation name | `!entity name system="…" notation="…"` |
@@ -187,6 +235,7 @@ tags, and entity boundaries once an entity has been expanded.
 
 ## Earlier versions
 
+- **0.3** wrote a comment as `# " why "`.
 - **0.2** put everything but text in braces: `{ ul { li id="x" { br } "Hello" } }`. It isn't in
   this repository.
 - **0.1** had both: `{ ul [ { li } ] }`.

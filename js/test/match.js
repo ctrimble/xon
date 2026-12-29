@@ -58,6 +58,9 @@ export const KNOWN = [
   // Apache Xerces knows the names that XML 1.0 allowed until 2008. The format allows
   // today's, which have U+FEFF and characters beyond U+FFFF too.
   (d) => d.how === 'only Java refuses' && /<[\u2070\u0132]|[^]\ufeff|[^\s>;"'][\ud800-\udb7f]/.test(d.input),
+  // It lets a stray colon through in a DOCTYPE's names.
+  (d) => d.how === 'only JavaScript refuses'
+    && /<!(?:DOCTYPE|ELEMENT|ATTLIST)\s+(?::|[^\s>[:]+:(?:[\s>[]|[^\s>[:]*:))/.test(d.input),
   // It lets anything pass for the name of an encoding, when it is given text rather than bytes.
   (d) => d.operation === 'events' && d.here.includes('is not an encoding name'),
   // It doesn't announce a declaration of the prefix xml, which changes nothing.

@@ -20,8 +20,9 @@
  * type, binding, declares, specified }. A binding is what a prefix means: { prefix, uri, element,
  * attribute, outer }.
  *
- * In a repaired document, text in front of the root that belongs in it has "early" set. An element
- * without a name is a '[' that follows none. One that should have had a '[' has it where it was added.
+ * In a repaired document, text in front of the root that belongs in it has "early" set, and a comment
+ * from inside an element's start, which goes in front of it, has "moved". An element without a name is
+ * a '[' that follows none. One that should have had a '[' has it where it was added.
  *
  * A mistake is { message, start, end, place }. `place` is where the Java reader reports it. If it was
  * repaired somewhere else, that is repairedAt, and `opens` is set if that is a missing '['. `errors`

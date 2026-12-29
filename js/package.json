@@ -1,6 +1,6 @@
 {
   "name": "xon",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "XON: XML Object Notation. More information per byte, but not terse. Reads and writes XON and XML in Node and in a browser.",
   "private": true,
   "license": "UNLICENSED",

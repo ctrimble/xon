@@ -6,6 +6,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.xml.sax.SAXException;
 
 /**
@@ -57,6 +58,9 @@ public final class XonWriter extends SaxSerializer {
 
   /** What can't stand right against what: a name or a value against a name, a value against text. */
   private enum Token { NAME, VALUE, TEXT, OTHER }
+
+  /** What would end a comment, or be taken for an escape of it. */
+  private static final Pattern STAR_SLASH = Pattern.compile("\\*(\\\\*)/");
 
   private final LineWriter out;
   private final boolean minified;
@@ -154,7 +158,10 @@ public final class XonWriter extends SaxSerializer {
 
   @Override
   void writeComment(String text) throws IOException {
-    leaf("#", quoted(text, false));
+    beginChild(Child.NODE, Token.OTHER);
+    out.write("/*" + STAR_SLASH.matcher(text).replaceAll("*$1\\\\/") + "*/");
+    last = Token.OTHER;
+    ended(true);
   }
 
   @Override

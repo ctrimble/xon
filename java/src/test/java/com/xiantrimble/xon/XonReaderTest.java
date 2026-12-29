@@ -61,8 +61,8 @@ class XonReaderTest {
       "a [ li id=\"x\" br \"Hello\" em [ \"Dune\" ] ]~a[li id=\"x\" br\"Hello\"em[\"Dune\"]]",
       "a[b x=\"1\" y c]~a[b x=\"1\" y c]",
       "a[b x=\"1\" y = \"2\" c]~a[b x=\"1\" y=\"2\" c]",
-      "a[b x=\"1\" # \"c\" \"d\"]~a[b x=\"1\"#\"c\" \"d\"]",
-      "a [ # \"c\" ?p \"d\" ?q \"\" \"t\" ]~a[#\"c\"?p\"d\"?q\"\" \"t\"]",
+      "a[b x=\"1\" /*c*/ \"d\"]~a[b x=\"1\"/*c*/\"d\"]",
+      "a [ /*c*/ ?p \"d\" ?q \"\" \"t\" ]~a[/*c*/?p\"d\"?q\"\" \"t\"]",
       "a b = \"\\u00e9\\/\"~a b=\"\u00e9/\"",
       "a[\"\\ud83d\\ude00\"]~a[\"\ud83d\ude00\"]",
       "!doctype a [ !element a \"( b , c )\" ] a~!doctype a[!element a\"(b,c)\"]a",
@@ -71,6 +71,49 @@ class XonReaderTest {
   })
   void sameMeaning(String loose, String minified) throws Exception {
     assertEquals(minified, Documents.xonToXon(loose, Layout.MINIFIED));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "a[/*c*/b/*d*/\"x\"/*e*/]~a[/*c*/b/*d*/\"x\"/*e*/]",
+      "a[//c\n//\t\n//  d e\r\"x\"//f\r\n]//~a[/* c *//**//* d e */\"x\"/* f */]/**/",
+      "a[/*1\r\n2\r3*/]~a[/*1\n2\n3*/]",
+      "a[/*\\n \\\\ * / *\\ /* // \"*/]~a[/*\\n \\\\ * / *\\ /* // \"*/]",
+      "a[//*\\/ */ x\n]~a[/* *\\\\/ *\\/ x */]",
+      "a[/*/*/ /***/ /* **/]~a[/*/*//***//* **/]",
+  })
+  void comments(String row) throws Exception {
+    sameMeaning(row.split("~")[0], row.split("~")[1]);
+    sameMeaning(row.split("~")[1], row.split("~")[1]);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "a[/*--*/]~comment",
+      "a[/* - ]~never closes",
+      "a[/* *\\/ ]~never closes",
+      "a // -----~comment",
+      "a[/*\u0001*/]~can't appear",
+      "a[/*\ud83d*/]~surrogate",
+      "a[# \"c\"]~written /* text */",
+      "!doctype a[#\"c\"]a~written /* text */",
+      "a[/ b]~but found '/'",
+      "!doctype a[/]a~but found '/'",
+      "a/*c*/[b]~Move it in front",
+      "a//c\n//d\n[b]~Move it in front",
+      "a /*c*/ x=\"1\"~Move it in front",
+      "a x=\"1\"/*c*/ y=\"2\"~Move it in front",
+      "a x/*c*/=\"1\"~Move it in front",
+      "a x=/*c*/\"1\"~Move it in front",
+      "a[?p/*c*/\"d\"]~Move it in front",
+      "!document/*c*/version=\"1.0\" a~Move it in front",
+      "!doctype/*c*/a a~Move it in front",
+      "!doctype a//c\n[]a~Move it in front",
+      "!doctype a[!element a/*c*/\"ANY\"]a~Move it in front",
+      "!doctype a[!entity e/*c*/system=\"s\"]a~Move it in front",
+  })
+  void mistakesInComments(String row) {
+    mistakes(row.split("~")[0], row.split("~")[1]);
   }
 
   /** Only spaces are dropped from the ends of a value whose type is not CDATA. */
@@ -119,8 +162,6 @@ class XonReaderTest {
       "a b=\"1\"\"x\"~text needs whitespace",
       "a b=\"1\"c=\"2\"~a name needs whitespace",
       "a[b x=\"1\"c]~a name needs whitespace",
-      "a[#\"c\"\"x\"]~text needs whitespace",
-      "a[#\"c\"b]~a name needs whitespace",
       "a[?p\"c\"\"x\"]~text needs whitespace",
       "a b=\"1\" b=\"2\"~appears twice",
       "a xmlns:p=\"u\" xmlns:q=\"u\" p:x=\"\" q:x=\"\"~under different prefixes",
@@ -135,8 +176,6 @@ class XonReaderTest {
       "a[\"\\u00\"]~four hexadecimal",
       "a[\"\\ud83d\"]~surrogate",
       "a[\"\\ude00\"]~surrogate",
-      "a[#\"--\"]~comment",
-      "a[#\"\\r\"]~carriage return",
       "a[?xml \"x\"]~reserved",
       "a[?p \"?>\"]~?>",
       "a[?p]~needs its data in quotes",
@@ -155,7 +194,7 @@ class XonReaderTest {
       "!doctype a[!attribute a b use=\"#IMPLIED\" c]a~not 'c'",
       "!doctype a[b]a~expected a declaration",
       "!doctype a[!notation n system=\"s\"~found the end of the document",
-      "#\"c\"!document version=\"1.0\" a~before everything else",
+      "/*c*/!document version=\"1.0\" a~before everything else",
       "!document version=\"2.0\" a~version is",
       "!document standalone=\"yes\" a~need a version",
       "!document encoding=\"US-ASCII\" a~need a version",

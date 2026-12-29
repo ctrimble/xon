@@ -1,13 +1,13 @@
 # Tools for XON
 
 A linter, a language server, a VS Code extension and git diff support for
-[XON](../java/README.md), version 0.3. They run on Node 20 or later, and need no Java and no packages.
+[XON](../java/README.md), version 0.4. They run on Node 20 or later, and need no Java and no packages.
 `npm install` and then `npm run build` put each one in `dist/`, as a single file that is ready to use.
 
 ## VS Code
 
 ```
-code --install-extension dist/xon-0.3.3.vsix
+code --install-extension dist/xon-0.4.0.vsix
 ```
 
 ![Mistakes in a file, in the editor](editor-window.png)
@@ -30,7 +30,9 @@ node dist/xon-lint.cjs file.xon folder
 It prints `file:line:column: error: message`, and exits with 0 when nothing is wrong, 1 when something
 is, and 2 when it can't read a file or a setting. Warnings alone give 0, unless you add `--strict`.
 
-It reports every mistake in a file and not just the first. A valid file can also get these:
+It reports every mistake in a file and not just the first. For a comment from before version 0.4, like
+`# "why"`, it says what to write now, and the editor's quick fix writes it, for one or for the whole file.
+A valid file can also get these:
 
 | Rule | Finds | |
 |---|---|---|
@@ -58,8 +60,8 @@ first one.
 
 ```
 git config --global diff.xml-as-xon.textconv 'node "/path/to/xon-textconv.cjs"'
-git config --global diff.xml-as-xon.xfuncname '^[[:space:]]*([^][:space:]"#?!&[][^"]*("[^"]*"[^"]*)*\[)$'
-git config --global diff.xon.xfuncname '^[[:space:]]*([^][:space:]"#?!&[][^"]*("[^"]*"[^"]*)*\[)$'
+git config --global diff.xml-as-xon.xfuncname '^[[:space:]]*([^][:space:]"/?!&[][^"]*("[^"]*"[^"]*)*\[)([[:space:]]*/[/*].*)?$'
+git config --global diff.xon.xfuncname '^[[:space:]]*([^][:space:]"/?!&[][^"]*("[^"]*"[^"]*)*\[)([[:space:]]*/[/*].*)?$'
 ```
 
 Then in a repository's `.gitattributes`, or in `~/.config/git/attributes` for all of them:
@@ -94,7 +96,8 @@ TextMate one, `editor/syntaxes/xon.tmLanguage.json`.
 - `src/read.js` reads a file into a tree and stops at the first mistake, as the Java and JavaScript
   readers do. If there is one, `mend.js` reads the file again and carries on, and `repair.js` decides
   where a missing quote or bracket belongs. They follow [RECOVERY.md](../spec/RECOVERY.md), so an editor
-  makes of a broken file what the Java reader's best effort mode does. `parse.js` puts them together.
+  makes of a broken file what the Java reader's best effort mode does. `ahead.js` has what they share for
+  looking ahead, past comments too, and `parse.js` puts them together.
 - `src/lint.js` has the rules. The command and the server both call it.
 - `src/server.js` answers an editor, with `features.js` and `rename.js`. `connection.js` carries the
   messages.
@@ -113,7 +116,7 @@ npm run build
 ```
 
 `npm test` holds the reader against what the strict Java reader printed for 480 documents, and against
-its repairs of 450 broken ones. It cuts files off everywhere, talks to the server as a process of its
+its repairs of 500 broken ones. It cuts files off everywhere, talks to the server as a process of its
 own, colors the samples with VS Code's own engine, and runs `git diff` with the lines above. Where `git`
 is wrapped so that it runs no programs, set `GIT` to the real one.
 

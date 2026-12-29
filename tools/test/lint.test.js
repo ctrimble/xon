@@ -26,8 +26,8 @@ const CASES = {
     good: ['a xmlns:p="u" [ p:b xmlns:p="v" [ p:c xmlns:p="u" ] ]', 'a xmlns="u" [ b xmlns="" ]'],
   },
   'text-beside-empty': {
-    bad: ['p [ br "Hello" ]', 'p [ a x="1" "Hello" ]', 'p [ # "c" "Hello" ]', 'p [ ?t "c" "Hello" ]'],
-    good: ['p [ br\n"Hello" ]', 'p [ br [ "Hello" ] ]', 'p [ b [ c ] "Hello" ]', 'p[br "Hello"]', 'p [ br "\\n  " ]'],
+    bad: ['p [ br "Hello" ]', 'p [ a x="1" "Hello" ]', 'p [ br /* c */ "Hello" ]', 'p [ ?t "c" "Hello" ]'],
+    good: ['p [ br\n"Hello" ]', 'p [ br [ "Hello" ] ]', 'p [ b [ c ] "Hello" ]', 'p[br "Hello"]', 'p [ /* c */ "Hello" ]', 'p [ br "\\n  " ]'],
   },
   'misleading-indent': {
     bad: ['ul [\n  li\n    em\n]', 'ul [\n  li [\n  em\n  ]\n]', 'ul [\n  li [\n    em\n]\n]', 'ul [\n\tli\n\t\t"x"\n]'],
@@ -36,7 +36,7 @@ const CASES = {
   },
   'xml-escape': {
     bad: ['a [ "x &lt; y" ]', 'a x="&#160;"', 'a [ "&#x41;" ]'],
-    good: ['a [ "AT&T; x" ]', 'a [ "&copy;" ]', '!doctype a [ !entity e "&lt;" ] a', 'a [ # "&lt;" ]'],
+    good: ['a [ "AT&T; x" ]', 'a [ "&copy;" ]', '!doctype a [ !entity e "&lt;" ] a', 'a [ /* &lt; */ ]'],
   },
   'missing-space': {
     bad: ['p [ "Hello" b [ "world" ] ]', 'p [ b [ "Hello" ] "world" ]'],
@@ -63,6 +63,29 @@ for (const [rule, { bad, good }] of Object.entries(CASES)) {
 
 test('gives every mistake, and no opinions about a broken file', () => {
   assert.deepEqual(found('a xmlns:p="u" [\n  b x=1\n  c [ "one ]\n  d y\n]\n'), ['2:5 error', '3:7 error']);
+});
+
+test('says how to write a comment from before version 0.4', () => {
+  const messages = (text) => lint(text).map((f) => f.message);
+  assert.deepEqual(messages('a [ # " why " ]'), ["a comment is written /* why */ in XON, not with a '#'"]);
+  assert.deepEqual(messages('a [ # not "quoted\n]'),
+    ["a comment is written /* not \"quoted */ in XON, not with a '#'"]);
+  assert.match(messages(`a [ # "${'long '.repeat(30)}" ]`)[0], /written \/\* text \*\/ in XON/);
+});
+
+test('says what is wrong with a comment in a comment', () => {
+  const [{ message, start }, ...more] = lint('a [\n  /* b /* c */ */\n]\n');
+  assert.match(message, /^this '\*\/' closes nothing\. A comment ends at the first '\*\/'/);
+  assert.equal(start, 19);
+  assert.deepEqual(more, []);
+});
+
+test('says where a comment can go', () => {
+  assert.deepEqual(found('a\n  // why\n  x="1" [\n]\n'), ['2:3 error']);
+  assert.deepEqual(found('a // why\n[ b ]\n'), ['1:3 error']);
+  assert.deepEqual(found('a [\n  /* never closes\n  b\n]\n'), ['2:3 error']);
+  assert.deepEqual(found('a [ // -----\n]\n'), ['1:5 error']);
+  assert.deepEqual(found('/* one */ a // two\n// three'), []);
 });
 
 test('the samples of the format are clean', () => {
