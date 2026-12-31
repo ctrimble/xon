@@ -82,7 +82,7 @@
     </div>
     <div>
       <h3>Lose a bracket, keep the file</h3>
-      <p>Best effort mode repairs broken files, with the indentation as a hint. We took one <code>]</code> out of a real, tidy file, 898 times over. It put the original back 898 times. For a lost quote it was 879 out of 900.</p>
+      <p>Best effort mode repairs broken files, with the indentation as a hint. We took one <code>]</code> out of a real file, 897 times over. It put the original back 895 times. For a lost quote it was 812 out of 900.</p>
     </div>
   </div>
 </section>
@@ -131,14 +131,14 @@
   <table>
     <thead><tr><th scope="col">The rule</th><th scope="col">XML</th><th scope="col">XON</th></tr></thead>
     <tbody>{{rules}}</tbody>
-    <tbody class="rare"><tr><th colspan="3" scope="colgroup">And the things you meet once a year</th></tr>{{rarities}}</tbody>
+    <tbody class="rare"><tr><th colspan="3" scope="colgroup">And the things you meet once a year, which stay as they are</th></tr>{{rarities}}</tbody>
   </table>
   <p>Escapes inside quotes are the ones you know from JSON. The <a href="https://github.com/ctrimble/xon/blob/develop/spec/GRAMMAR.md">full grammar</a> covers the corners.</p>
 </section>
 
 <section class="house" id="principles" aria-labelledby="house-title">
   <h2 id="house-title">The principles, and what you get</h2>
-  <p class="intro">First of all, nothing gets lost. Four more principles decide what a file is like to live with.</p>
+  <p class="intro">First of all, nothing gets lost. Five more principles decide what a file is like to live with.</p>
   <ol>
     <li>
       <h3>Reformat freely</h3>
@@ -159,6 +159,11 @@
       <h3>Every file reads alike</h3>
       <p>Whoever or whatever wrote it, a formatted file has one form for each thing. You can type an empty element in three ways and a comment in two, and each always comes back as the first.</p>
       <pre>{{oneWay}}</pre>
+    </li>
+    <li>
+      <h3>What you know still works</h3>
+      <p>Instructions, a DOCTYPE and references to entities are written as in XML, because another form would save nothing there. Paste one from your old file, and it’s right.</p>
+      <pre>{{known}}</pre>
     </li>
   </ol>
 </section>

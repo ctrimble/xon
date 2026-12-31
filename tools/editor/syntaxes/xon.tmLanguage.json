@@ -13,7 +13,10 @@
       "include": "#instruction"
     },
     {
-      "include": "#declaration"
+      "include": "#doctype"
+    },
+    {
+      "include": "#misplaced"
     },
     {
       "include": "#reference"
@@ -121,33 +124,390 @@
         }
       ]
     },
-    "declaration": {
+    "doctype": {
+      "comment": "Everything in a DOCTYPE is as XML writes it.",
+      "name": "meta.doctype.xon",
+      "begin": "(<!)(DOCTYPE)(?![\\p{L}\\p{N}\\p{M}_.\\-·:])(?:\\s+([\\p{L}_:][\\p{L}\\p{N}\\p{M}_.\\-·:]*))?",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.keyword.begin.xon"
+        },
+        "2": {
+          "name": "keyword.other.declaration.xon"
+        },
+        "3": {
+          "name": "entity.name.tag.xon"
+        }
+      },
+      "end": ">",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.keyword.end.xon"
+        }
+      },
       "patterns": [
         {
-          "match": "(!)(doctype|element|attribute|entity|notation)(?![\\p{L}\\p{N}\\p{M}_.\\-·:])",
-          "captures": {
+          "begin": "\\[",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.brackets.begin.xon"
+            }
+          },
+          "end": "\\]",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.brackets.end.xon"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#xml-comment"
+            },
+            {
+              "include": "#instruction"
+            },
+            {
+              "include": "#declarations"
+            },
+            {
+              "include": "#parameter-reference"
+            },
+            {
+              "include": "#illegal"
+            }
+          ]
+        },
+        {
+          "include": "#external-id"
+        },
+        {
+          "include": "#quoted"
+        },
+        {
+          "include": "#illegal"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "name": "meta.declaration.xon",
+          "begin": "(<!)(ELEMENT)(?![\\p{L}\\p{N}\\p{M}_.\\-·:])(?:\\s+([\\p{L}_:][\\p{L}\\p{N}\\p{M}_.\\-·:]*))?",
+          "beginCaptures": {
             "1": {
-              "name": "punctuation.definition.keyword.xon keyword.other.declaration.xon"
+              "name": "punctuation.definition.keyword.begin.xon"
             },
             "2": {
               "name": "keyword.other.declaration.xon"
+            },
+            "3": {
+              "name": "entity.name.tag.xon"
+            }
+          },
+          "end": ">",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.keyword.end.xon"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#parameter-reference"
+            },
+            {
+              "include": "#dtd-keyword"
+            },
+            {
+              "match": "[\\p{L}_:][\\p{L}\\p{N}\\p{M}_.\\-·:]*",
+              "name": "entity.name.tag.xon"
+            },
+            {
+              "match": "[(|,)?*+]",
+              "name": "keyword.operator.content.xon"
+            },
+            {
+              "include": "#illegal"
+            }
+          ]
+        },
+        {
+          "name": "meta.declaration.xon",
+          "begin": "(<!)(ATTLIST)(?![\\p{L}\\p{N}\\p{M}_.\\-·:])(?:\\s+([\\p{L}_:][\\p{L}\\p{N}\\p{M}_.\\-·:]*))?",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.keyword.begin.xon"
+            },
+            "2": {
+              "name": "keyword.other.declaration.xon"
+            },
+            "3": {
+              "name": "entity.name.tag.xon"
+            }
+          },
+          "end": ">",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.keyword.end.xon"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#parameter-reference"
+            },
+            {
+              "include": "#quoted"
+            },
+            {
+              "begin": "\\(",
+              "end": "\\)",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.group.begin.xon"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.group.end.xon"
+                }
+              },
+              "patterns": [
+                {
+                  "match": "\\|",
+                  "name": "keyword.operator.content.xon"
+                },
+                {
+                  "match": "[\\p{L}\\p{N}\\p{M}_.\\-·:]+",
+                  "name": "constant.other.token.xon"
+                },
+                {
+                  "include": "#illegal"
+                }
+              ]
+            },
+            {
+              "match": "([\\p{L}_:][\\p{L}\\p{N}\\p{M}_.\\-·:]*)(?=\\s+(?:CDATA|ID|IDREFS?|ENTITY|ENTITIES|NMTOKENS?|NOTATION|\\(|%)|\\s*$)",
+              "name": "entity.other.attribute-name.xon"
+            },
+            {
+              "include": "#dtd-keyword"
+            },
+            {
+              "include": "#illegal"
+            }
+          ]
+        },
+        {
+          "name": "meta.declaration.xon",
+          "begin": "(<!)(ENTITY)(?![\\p{L}\\p{N}\\p{M}_.\\-·:])(?:\\s+(?:(%)\\s+)?([\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*))?",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.keyword.begin.xon"
+            },
+            "2": {
+              "name": "keyword.other.declaration.xon"
+            },
+            "3": {
+              "name": "keyword.other.parameter.xon"
+            },
+            "4": {
+              "name": "entity.name.entity.xon"
+            }
+          },
+          "end": ">",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.keyword.end.xon"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#external-id"
+            },
+            {
+              "include": "#quoted"
+            },
+            {
+              "include": "#illegal"
+            }
+          ]
+        },
+        {
+          "name": "meta.declaration.xon",
+          "begin": "(<!)(NOTATION)(?![\\p{L}\\p{N}\\p{M}_.\\-·:])(?:\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*))?",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.keyword.begin.xon"
+            },
+            "2": {
+              "name": "keyword.other.declaration.xon"
+            },
+            "3": {
+              "name": "entity.name.notation.xon"
+            }
+          },
+          "end": ">",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.keyword.end.xon"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#external-id"
+            },
+            {
+              "include": "#quoted"
+            },
+            {
+              "include": "#illegal"
+            }
+          ]
+        }
+      ]
+    },
+    "external-id": {
+      "patterns": [
+        {
+          "match": "(NDATA)\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.dtd.xon"
+            },
+            "2": {
+              "name": "entity.name.notation.xon"
             }
           }
         },
         {
-          "match": "!(?:[\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)?",
+          "match": "\\b(?:SYSTEM|PUBLIC|NDATA)(?![\\p{L}\\p{N}\\p{M}_.\\-·:])",
+          "name": "storage.modifier.dtd.xon"
+        }
+      ]
+    },
+    "dtd-keyword": {
+      "patterns": [
+        {
+          "match": "#(?:PCDATA|IMPLIED|REQUIRED|FIXED)(?![\\p{L}\\p{N}\\p{M}_.\\-·:])",
+          "name": "storage.modifier.dtd.xon"
+        },
+        {
+          "match": "\\b(?:EMPTY|ANY|CDATA|ID|IDREFS?|ENTITY|ENTITIES|NMTOKENS?|NOTATION)(?![\\p{L}\\p{N}\\p{M}_.\\-·:])",
+          "name": "storage.type.dtd.xon"
+        }
+      ]
+    },
+    "quoted": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.dtd.xon",
+          "begin": "\"",
+          "end": "\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.xon"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.xon"
+            }
+          },
+          "patterns": [
+            {
+              "match": "&(?:[\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*|#[0-9]+|#x[0-9A-Fa-f]+);",
+              "name": "constant.character.entity.xon"
+            },
+            {
+              "include": "#parameter-reference"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.dtd.xon",
+          "begin": "'",
+          "end": "'",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.xon"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.xon"
+            }
+          },
+          "patterns": [
+            {
+              "match": "&(?:[\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*|#[0-9]+|#x[0-9A-Fa-f]+);",
+              "name": "constant.character.entity.xon"
+            },
+            {
+              "include": "#parameter-reference"
+            }
+          ]
+        }
+      ]
+    },
+    "xml-comment": {
+      "name": "comment.block.xml.xon",
+      "begin": "<!--",
+      "end": "-->",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.comment.begin.xon"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.comment.end.xon"
+        }
+      }
+    },
+    "parameter-reference": {
+      "match": "(%)[\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*(;)",
+      "name": "constant.character.entity.xon",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.entity.xon"
+        },
+        "2": {
+          "name": "punctuation.definition.entity.xon"
+        }
+      }
+    },
+    "misplaced": {
+      "patterns": [
+        {
+          "comment": "XML's comments are only for a DOCTYPE.",
+          "name": "invalid.illegal.comment.xon",
+          "begin": "<!--",
+          "end": "-->"
+        },
+        {
+          "match": "<?!(?:[\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)?",
           "name": "invalid.illegal.declaration.xon"
         }
       ]
     },
     "reference": {
-      "match": "(&|%)([\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)",
-      "name": "constant.character.entity.xon",
-      "captures": {
-        "1": {
-          "name": "punctuation.definition.entity.xon"
+      "patterns": [
+        {
+          "match": "(&)[\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*(;)",
+          "name": "constant.character.entity.xon",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.entity.xon"
+            },
+            "2": {
+              "name": "punctuation.definition.entity.xon"
+            }
+          }
+        },
+        {
+          "match": "&(?:#?[\\p{L}\\p{N}_][\\p{L}\\p{N}\\p{M}_.\\-·]*;?)?",
+          "name": "invalid.illegal.reference.xon"
         }
-      }
+      ]
     },
     "attribute": {
       "match": "(?:([\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)(:))?([\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)(?=\\s*=)",

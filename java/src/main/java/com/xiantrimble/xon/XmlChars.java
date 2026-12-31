@@ -1,7 +1,13 @@
 package com.xiantrimble.xon;
 
+import java.util.Map;
+
 /** The character classes of XML, which this format shares. */
 final class XmlChars {
+
+  /** What XML's own five entities stand for. */
+  static final Map<String, String> PREDEFINED =
+      Map.of("amp", "&", "lt", "<", "gt", ">", "quot", "\"", "apos", "'");
 
   private XmlChars() {}
 

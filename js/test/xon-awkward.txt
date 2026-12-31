@@ -17,9 +17,9 @@ a[b x="1" /*c*/ "d"]
 a [ /*c*/ <?p d?> <?q?> "t" ]
 a b = "\\u00e9\\/"
 a["\\ud83d\\ude00"]
-!doctype a [ !element a "( b , c )" ] a
-!doctype a a
-!doctype a [ ] a
+<!DOCTYPE a [ <!ELEMENT a (b,c)> ]> a
+<!DOCTYPE a> a
+<!DOCTYPE a [ ]> a
 
 a b
 a a
@@ -83,27 +83,27 @@ a[<?p  x ?>]
 ?xml-stylesheet "x" a
 <?xml version="1.0"?> "x" a
 <?xml versoin="1.0"?> a
-!doctype a[<?xml version="1.0"?>]a
+<!DOCTYPE a[<?xml version="1.0"?>]>a
 !document version="1.0" a
 a[!document]
-!doctype a[!document version="1.0"]a
+<!DOCTYPE a[!document version="1.0"]>a
 a[<?p ?>?>]
 a[?p]
 a[&e]
-!doctype a[!entity e "x"]a[&e]
+<!DOCTYPE a[<!ENTITY e "x">]>a[&e]
 a !doctype a
-!doctype a public="p" a
-!doctype a public="p  q" system="" a
-!doctype a[!element a "(b"]a
-!doctype a[!attribute a b type="NOPE" use="#IMPLIED"]a
-!doctype a[!element a "(b c)"]a
-!doctype a[!element a "(#PCDATA|b\t c)*"]a
-!doctype a[!attribute a b type="(x y)" use="#IMPLIED"]a
-!doctype a[!attribute a b type="NOTATION (x y)" use="#IMPLIED"]a
-!doctype a["x"]a
-!doctype a[!attribute a b use="#IMPLIED" c]a
-!doctype a[b]a
-!doctype a[!notation n system="s"
+<!DOCTYPE a> a
+<!DOCTYPE a> a
+<!DOCTYPE a[<!ELEMENT a (b>]>a
+<!DOCTYPE a[<!ATTLIST a b NOPE #IMPLIED>]>a
+<!DOCTYPE a[<!ELEMENT a (b c)>]>a
+<!DOCTYPE a[<!ELEMENT a (#PCDATA|b\t c)*>]>a
+<!DOCTYPE a[<!ATTLIST a b (x y) #IMPLIED>]>a
+<!DOCTYPE a[<!ATTLIST a b NOTATION (x y) #IMPLIED>]>a
+<!DOCTYPE a["x"]>a
+<!DOCTYPE a[<!ATTLIST a b CDATA #IMPLIED>]> c]a
+<!DOCTYPE a[]>b]a
+<!DOCTYPE a[<!NOTATION n SYSTEM "s">]>
 /*c*/<?xml version="1.0"?> a
 <?xml version="2.0"?> a
 <?xml standalone="yes"?> a
@@ -122,38 +122,38 @@ a [ b [ ] "t" c [ "" ] "u" /*c*/ "v" <?p?> "w" ]
 a[b"t"c"u"/*c*/ "v"<?p?> "w"]
 a[""b""]
 a[&e b]
-!doctype a system="s" a[&e b&e"t"&e[]]
-!doctype a system="s" a[&e:f]
-!doctype a system="s" a[b&e c]
-!doctype a [ %p ] a [ &x ]
-!doctype a [ &%p ] a [ &x ]
-!doctype a [ &%p ] a
-!doctype a [ %p; ] a
-!doctype a [ % p ] a
+<!DOCTYPE a SYSTEM "s"> a[&e; b&e;"t"&e;[]]
+<!DOCTYPE a SYSTEM "s"> a[&e;:f]
+<!DOCTYPE a SYSTEM "s"> a[b&e; c]
+<!DOCTYPE a [ %p; ]> a [ &x; ]
+<!DOCTYPE a [ %p; ]> a [ &x; ]
+<!DOCTYPE a [ %p; ]> a
+<!DOCTYPE a [ %p; ]> a
+<!DOCTYPE a []> % p ] a
 a [ %p ]
-!doctype a [ !element a "ANY"%p%q!element b "ANY" %p<?p?>%q ] a
-!doctype a[!entity %p " "!entity %q system="s"%q]a
-!doctype a[!entity %p " " %p b]a
-!doctype a[!element a "EMPTY"!attribute a b use="#IMPLIED"!attribute a c use="#IMPLIED"]a
-!doctype a[!element a "EMPTY"x]a
-!doctype a[!attribute a b default="1" !element c "ANY"]a c="2"
-!doctype a[!attribute a b default="1"]a[a b="2" a]
-!doctype a[!notation n public="p"/*c*/<?p d?>]a
-!doctype a[!notation n b="p"]a
-!doctype a system="s"[]a
-!doctype a system="s"a
-!doctype a b
-!doctype a b="1"
-!doctype a /*c*/ a
-!doctype a
-!doctype a[
+<!DOCTYPE a [ <!ELEMENT a ANY>%p;%q;<!ELEMENT b ANY> %p;<?p?>%q; ]> a
+<!DOCTYPE a[<!ENTITY % p " "><!ENTITY % q SYSTEM "s">%q;]>a
+<!DOCTYPE a[<!ENTITY % p " "> %p;]> b]a
+<!DOCTYPE a[<!ELEMENT a EMPTY><!ATTLIST a b CDATA #IMPLIED><!ATTLIST a c CDATA #IMPLIED>]>a
+<!DOCTYPE a[<!ELEMENT a EMPTY>]>x]a
+<!DOCTYPE a[<!ATTLIST a b CDATA "1"> <!ELEMENT c ANY>]>a c="2"
+<!DOCTYPE a[<!ATTLIST a b CDATA "1">]>a[a b="2" a]
+<!DOCTYPE a[<!NOTATION n PUBLIC "p"><!--c--><?p d?>]>a
+<!DOCTYPE a[<!NOTATION n b="p">]>a
+<!DOCTYPE a SYSTEM "s"[]>a
+<!DOCTYPE a SYSTEM "s">a
+<!DOCTYPE a> b
+<!DOCTYPE a>
+<!DOCTYPE a> /*c*/ a
+<!DOCTYPE a>
+<!DOCTYPE a[]>
 !doctype
 !doctype [ ] a
-!doctype a[ [ ] ]a
+<!DOCTYPE a[ [ ]> ]a
 ?xml a
 <?xml version="1.0"?>a
 <?xml version="1.0"?> /*c*/ a
-<?xml version="1.1" encoding="UTF-8" standalone="yes"?> !doctype a a
+<?xml version="1.1" encoding="UTF-8" standalone="yes"?> <!DOCTYPE a> a
 ?xml [ ] a
 <?xml version="1.0"?> <?xml version="1.0"?> a
 ? xml version="1.0" a
@@ -221,21 +221,21 @@ p [ "a" b\n\n c d ]
 p [ "a"\n\n"b" c " "\n\n" " d\n\n" " e ]
 p [ b\n\n""\nc ""\n\n"t"\n\n"" ]
 a [ b "\n\n" c "\n"\n\n d "\n"\n\n" " e\n\n"\n" ]
-\n\n<?xml version="1.0"?>\n\n!doctype a [\n\n /*c*/\n\n\n /*d*/\n\n]\n\na
+\n\n<?xml version="1.0"?>\n\n<!DOCTYPE a [\n\n <!--c-->\n\n\n <!--d-->\n\n]>\n\na
 a x="1"\n  y="2" [ b\n\n "t"\n\n c [ ] ]
 a xml:space="preserve" [ b\n\n c [ d\n\n e ] ]
-!doctype a system="s"\n\na [ b\n\n &e\n\n c ]
+<!DOCTYPE a SYSTEM "s">\n\na [ b\n\n &e;\n\n c ]
 a [ "t"\n      <?p?>\n"u" ]
 a [\n\t"t"\n]
 a [ "t" b [ c ] d\n\t"u"\n]
- !doctype a [\n   !element a "ANY"\n   <?p q?>\n ]\n a
+ <!DOCTYPE a [\n   <!ELEMENT a ANY>\n   <?p q?>\n ]>\n a
 a [ "t" b [ "u"\n\n\tc [ "v" ]\n] ]
 a [\n\rb c ]
 a [\r\tb\r\t  x="1"\r\t  y="2"\r\tc\r]
 a\r x="1"\n\r y="2" [ b ]
 a[#"c"]
 a[# c\nb]
-!doctype a[#"c"]a
+<!DOCTYPE a[<!--c-->]>a
 a[/*c*/b/*d*/"x"/*e*/]
 a[//c\n//\t\n//  d e\r"x"//f\r\n]//
 a[/*1\r\n2\r3*/]
@@ -262,7 +262,7 @@ a[/*\uD83D
 a[/*\u0001
 a[/ b]
 a / b
-!doctype a[/]a
+<!DOCTYPE a[/]>a
 a/*c*/[b]
 a//c\n//d\n[b]
 a /*c*/ x="1"
@@ -279,6 +279,190 @@ a[<?p d?>/*c*/"e"/*f*/g]
 <?xml version="1.0"?>/*c*/ a
 <?xml version="1.0"/*c*/standalone="yes"?> a
 ?xml/*c*/a
+<!DOCTYPE a> a
+<!DOCTYPE a//c\n[]>a
+<!DOCTYPE a>//c\na
+<!DOCTYPE a SYSTEM "s"/*c*/[]>a
+<!DOCTYPE a[<!--c--> <!ELEMENT a ANY>]>a
+<!DOCTYPE a[<!--c--> <!ELEMENT a ANY>]>a
+<!DOCTYPE a[<!--c--> <!ENTITY e SYSTEM "s">]>a
+<!DOCTYPE a[<!ENTITY e SYSTEM "s"><!--c--><!NOTATION n SYSTEM "s"><!-- d -->\n]>a
+<!DOCTYPE a[<!ATTLIST a b/*c*/CDATA #IMPLIED>]>a
+<!DOCTYPE a[<!--c--> <?p d?> <!-- e -->\n\n<!--f-->]>a
+a[&/*c*/e]
+a[/*c]
+a[/*c /*d*/
+a [ // why\n\n  b // x\n  c [ "t" ] /* y\n   z */ d\n]
+a [ /*c*/ "t" /*d*/ ]
+a [\n\t/* c\n\t   d */\n\tb\n]
+
+// A DOCTYPE is as XML has it.
+<!DOCTYPE a [<!ELEMENT a ( b , c? )* ><!ATTLIST a b CDATA #REQUIRED c (x | y) 'x' d NOTATION ( n ) #IMPLIED>]>a b="1"
+<!DOCTYPE a[<!ATTLIST a b CDATA 'it&#39;s "&lt;&#x26;&gt;" &apos;'>]>a
+<!DOCTYPE a[<!ATTLIST a b CDATA "x\r\n\ty">]>a
+<!DOCTYPE a[<!ATTLIST a b NMTOKENS " x\r\n\ty ">]>a
+<!DOCTYPE a[<!ENTITY e "x\r\n\ty\rz">]>a
+<!DOCTYPE a[<!ENTITY e "&#xD;&#10;&#9;">]>a
+<!DOCTYPE a[<!ENTITY e "it's &f; &#38;f; &#38; &#37;p; &#34;q&#34;">]>a
+<!DOCTYPE a[<!ENTITY e '"q" &f;'><!ENTITY f "'">]>a
+<!DOCTYPE a[<!ENTITY e "x"><!ATTLIST a b CDATA "&e;&e;">]>a
+<!DOCTYPE a[<!ENTITY e "x&f;"><!ENTITY f "\ty"><!ATTLIST a b CDATA "&e;">]>a
+<!DOCTYPE a[<!ENTITY e "&e;"><!ATTLIST a b CDATA "&e;">]>a
+<!DOCTYPE a[<!ENTITY e SYSTEM "s"><!ATTLIST a b CDATA "&e;">]>a
+<!DOCTYPE a[<!ATTLIST a b CDATA "&e;">]>a
+<!DOCTYPE a SYSTEM "s"[<!ATTLIST a b CDATA "&e;">]>a
+<!DOCTYPE a[<!ENTITY e "<b/>"><!ATTLIST a b CDATA "&e;">]>a
+<!DOCTYPE a[<!ENTITY % p "<!ATTLIST a b CDATA '1'> <!--c--><?p d?>">\n%p;\n]>a
+<!DOCTYPE a[<!ENTITY % p "<!ENTITY &#37; q '<!ELEMENT b ANY>'> &#37;q; <!ENTITY e SYSTEM 's'>">%p;]>a[&e;]
+<!DOCTYPE a[<!ENTITY % p "&#37;p;">%p;]>a
+<!DOCTYPE a[<!ENTITY % p "<!ELEMENT a">%p; ANY>]>a
+<!DOCTYPE a[<!ENTITY % p "b">\n %p;]>a
+<!DOCTYPE a[<!ENTITY % p "/*c*/">\n %p;]>a
+<!DOCTYPE a[<!ENTITY % p "<?xml v?>">%p;]>a
+<!DOCTYPE a[<!ENTITY % p "<?x?><?y  z?><?x">%p;]>a
+<!DOCTYPE a[<!ENTITY % p ""><!ENTITY % p "<!ELEMENT a ANY>">%p;%p;]>a
+<!DOCTYPE a[<!ENTITY % p SYSTEM "s">%p;<!ENTITY e "x"><!ENTITY e SYSTEM "s">]>a[&f;]
+<!DOCTYPE a[<!ENTITY e SYSTEM "s"><!ENTITY e "x">]>a[&e;]
+<!DOCTYPE a[<!ENTITY e SYSTEM "s" NDATA n>]>a[&e;]
+<!DOCTYPE a[<!ENTITY e SYSTEM "s"NDATA n>]>a
+<!DOCTYPE a[<!ENTITY % e SYSTEM "s" NDATA n>]>a
+<!DOCTYPE a[<!ENTITY e PUBLIC "p" >]>a
+<!DOCTYPE a[<!ENTITY e PUBLIC " p\n q " '"'>]>a
+<!DOCTYPE a[<!ENTITY e PUBLIC "p&q" "s">]>a
+<!DOCTYPE a[<!ENTITY e>]>a
+<!DOCTYPE a[<!ENTITY e "100%">]>a
+<!DOCTYPE a[<!ENTITY e "a & b">]>a
+<!DOCTYPE a[<!ENTITY e "&#0;">]>a
+<!DOCTYPE a[<!ENTITY e "&#99999999999999999999;">]>a
+<!DOCTYPE a[<!ENTITY e "&#xZ;">]>a
+<!DOCTYPE a[<!ENTITY e "&#x41">]>a
+<!DOCTYPE a[<!ENTITY e "x>]>a
+<!DOCTYPE a[<!ENTITY e "\u0001">]>a
+<?xml version="1.1"?><!DOCTYPE a[<!ENTITY e "\u0001">]>a
+<?xml version="1.1"?><!DOCTYPE a[<!ENTITY e "\u0085">]>a
+<?xml version="1.1"?><!DOCTYPE a[<!ENTITY e "&#1;&#x85;&#x2028;"><!ATTLIST a b CDATA "&#1;">]>a
+<!DOCTYPE a[<!ATTLIST a b CDATA "<">]>a
+<!DOCTYPE a[<!ATTLIST a b CDATA>]>a
+<!DOCTYPE a[<!ATTLIST a b CDATA #FIXED>]>a
+<!DOCTYPE a[<!ATTLIST a b CDATA #FIXED"1">]>a
+<!DOCTYPE a[<!ATTLIST a b CDATA #OTHER>]>a
+<!DOCTYPE a[<!ATTLIST a b CDATA "1"c CDATA "2">]>a
+<!DOCTYPE a[<!ATTLIST a b(x) "x">]>a
+<!DOCTYPE a[<!ATTLIST a b NOTATION(x) "x">]>a
+<!DOCTYPE a[<!ATTLIST a b (x>]>a
+<!DOCTYPE a[<!ATTLIST a>]>a
+<!DOCTYPE a[<!ATTLIST a b ID #IMPLIED b CDATA "1"><!ATTLIST a b CDATA "2">]>a
+<!DOCTYPE a[<!ATTLIST a b ID #IMPLIED><!ATTLIST a c ID #IMPLIED>\n<!ATTLIST a d ID #IMPLIED>]>a
+<!DOCTYPE a[<!ATTLIST p:a xmlns:p CDATA #FIXED "urn:p" p:b CDATA "1">]>p:a
+<!DOCTYPE a[<!ELEMENT a (b)<!ELEMENT b ANY>]>a
+<!DOCTYPE a[<!ELEMENT a ANY]>a
+<!DOCTYPE a[<!ELEMENT a>]>a
+<!DOCTYPE a[<!ELEMENTa ANY>]>a
+<!DOCTYPE a[<!element a ANY>]>a
+<!DOCTYPE a[<!NOTATION n>]>a
+<!DOCTYPE a[<!NOTATION n PUBLIC "p"><!NOTATION m PUBLIC "p"SYSTEM "s">]>a
+<!DOCTYPE a[<!NOTATION n PUBLIC "p""s">]>a
+<!DOCTYPE a[<![INCLUDE[<!ELEMENT a ANY>]]>]>a
+<!DOCTYPE a[<!-- a - b -->\r\n<!--\r-->]>a
+<!DOCTYPE a[<!-- a -- b -->]>a
+<!DOCTYPE a[<!-- a --->]>a
+<!DOCTYPE a[<!-- a ->]>a
+<!DOCTYPE a[//c\n]>a
+<!DOCTYPE a[!element a "ANY"]>a
+<!DOCTYPE a[!foo]>a
+<!DOCTYPE a[?p "x"]>a
+<!DOCTYPE a[&p;]>a
+<!DOCTYPE a[&%p;]>a
+<!DOCTYPE a[%p]>a
+<!DOCTYPE a[<b>]>a
+<!DOCTYPE a[ ] >a
+<!DOCTYPE a[]a
+<!DOCTYPE a[
+<!DOCTYPE a
+<!DOCTYPE
+<!DOCTYPE>a
+<!DOCTYPE[]>a
+<!DOCTYPEa>a
+<!DOCTYPE p:a>a
+<!DOCTYPE a SYSTEM>a
+<!DOCTYPE a SYSTEM"s">a
+<!DOCTYPE a SYSTEM 's"s'>a
+<!DOCTYPE a SYSTEM 's>a
+<!DOCTYPE a PUBLIC "p">a
+<!DOCTYPE a PUBLIC "p"\n's'>a
+<!DOCTYPE a system="s">a
+<!DOCTYPE a><!DOCTYPE a>a
+a<!DOCTYPE a>
+a[<!DOCTYPE a>]
+<!doctype a>a
+<!-- c -->a
+a[<!--c-->]
+<!DOCTYPE a SYSTEM "s">a[&e;"x"&e;b&e;c="1"]
+<!DOCTYPE a SYSTEM "s">a[&e;;]
+a[&lt;]
+a[&amp]
+a[&#169;&#xA9;]
+a[&#0;]
+a[&#]
+a[&#x110000;]
+a[&#10;]
+&lt;
+
+// As it was before version 0.5.
+!doctype a [ !element a "( b , c )" ] a
+!doctype a a
+!doctype a [ ] a
+!doctype a[<?xml version="1.0"?>]a
+!doctype a[!document version="1.0"]a
+a[&e]
+!doctype a[!entity e "x"]a[&e]
+!doctype a public="p" a
+!doctype a public="p  q" system="" a
+!doctype a[!element a "(b"]a
+!doctype a[!attribute a b type="NOPE" use="#IMPLIED"]a
+!doctype a[!element a "(b c)"]a
+!doctype a[!element a "(#PCDATA|b\t c)*"]a
+!doctype a[!attribute a b type="(x y)" use="#IMPLIED"]a
+!doctype a[!attribute a b type="NOTATION (x y)" use="#IMPLIED"]a
+!doctype a["x"]a
+!doctype a[!attribute a b use="#IMPLIED" c]a
+!doctype a[b]a
+!doctype a[!notation n system="s"
+a[&e b]
+!doctype a system="s" a[&e b&e"t"&e[]]
+!doctype a system="s" a[&e:f]
+!doctype a system="s" a[b&e c]
+!doctype a [ %p ] a [ &x ]
+!doctype a [ &%p ] a [ &x ]
+!doctype a [ &%p ] a
+!doctype a [ %p; ] a
+!doctype a [ % p ] a
+!doctype a [ !element a "ANY"%p%q!element b "ANY" %p<?p?>%q ] a
+!doctype a[!entity %p " "!entity %q system="s"%q]a
+!doctype a[!entity %p " " %p b]a
+!doctype a[!element a "EMPTY"!attribute a b use="#IMPLIED"!attribute a c use="#IMPLIED"]a
+!doctype a[!element a "EMPTY"x]a
+!doctype a[!attribute a b default="1" !element c "ANY"]a c="2"
+!doctype a[!attribute a b default="1"]a[a b="2" a]
+!doctype a[!notation n public="p"/*c*/<?p d?>]a
+!doctype a[!notation n b="p"]a
+!doctype a system="s"[]a
+!doctype a system="s"a
+!doctype a b
+!doctype a b="1"
+!doctype a /*c*/ a
+!doctype a
+!doctype a[
+!doctype
+!doctype [ ] a
+!doctype a[ [ ] ]a
+<?xml version="1.1" encoding="UTF-8" standalone="yes"?> !doctype a a
+a[& e]
+\n\n<?xml version="1.0"?>\n\n!doctype a [\n\n /*c*/\n\n\n /*d*/\n\n]\n\na
+!doctype a system="s"\n\na [ b\n\n &e\n\n c ]
+ !doctype a [\n   !element a "ANY"\n   <?p q?>\n ]\n a
+!doctype a[#"c"]a
+!doctype a[/]a
 !doctype/*c*/a a
 !doctype a//c\n[]a
 !doctype a//c\na
@@ -290,8 +474,3 @@ a[<?p d?>/*c*/"e"/*f*/g]
 !doctype a[!attribute a b/*c*/type="CDATA"]a
 !doctype a[/*c*/ <?p d?> //e\n\n/*f*/]a
 a[&/*c*/e]
-a[/*c]
-a[/*c /*d*/
-a [ // why\n\n  b // x\n  c [ "t" ] /* y\n   z */ d\n]
-a [ /*c*/ "t" /*d*/ ]
-a [\n\t/* c\n\t   d */\n\tb\n]

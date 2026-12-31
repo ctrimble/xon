@@ -5,8 +5,8 @@
 This is version 0.5 of the format. A file's name ends in `.xon`.
 
 XON writes all the information in an XML document without repeating element names. An element is its
-name, its attributes, and then its children in `[ ]`. All text goes in double quotes, comments are
-written as in C, and processing instructions as in XML.
+name, its attributes, and then its children in `[ ]`. All text goes in double quotes, and comments are
+written as in C. The rest is as in XML.
 
 ## Principles
 
@@ -26,6 +26,10 @@ Each one is here for its effect on the people and tools that work with the files
 - **Every file reads alike.** Whoever or whatever wrote it, a formatted file has one form for each thing.
   *The rule:* a writer has one way to write each thing. That is why there is no shorter form for tables,
   and why `//`, which readers take because people will try it, always comes out as `/* */`.
+- **What you know still works.** Nobody learns a second way to write an instruction or a DOCTYPE, and
+  either can be pasted from one format into the other. *The rule:* XON has its own form only where that
+  saves the reader something, for elements, text and comments. Everything else is written as in XML,
+  where another form would save nothing.
 
 ## Side by side
 
@@ -38,25 +42,10 @@ Each one is here for its effect on the people and tools that work with the files
 | Text after an empty element | `<p><br/>Hello</p>` | `p [ br "Hello" ]` |
 | Comment | `<!-- why -->` | `/* why */` |
 | Processing instruction | `<?target data?>` | `<?target data?>` |
-| Entity left unexpanded | `&chapter2;` | `&chapter2` |
+| Entity left unexpanded | `&chapter2;` | `&chapter2;` |
 | Escapes | `a &lt; "b" \` | `"a < \"b\" \\"` |
 | XML declaration | `<?xml version="1.0" encoding="UTF-8"?>` | `<?xml version="1.0" encoding="UTF-8"?>` |
-
-A DOCTYPE holds its declarations the way an element holds children:
-
-```
-!doctype book system="book.dtd" [
-  !element book "(title,para+)"
-  !attribute book id type="ID" use="#IMPLIED"
-  !attribute img align type="(left|right)" default="left"
-  !notation png system="image/png"
-  !entity logo system="logo.png" notation="png"
-  !entity chapter2 system="chapter2.xml"
-  !entity company "Acme"
-  !entity %common system="common.ent"
-  %common
-]
-```
+| DOCTYPE | `<!DOCTYPE book SYSTEM "book.dtd">` | `<!DOCTYPE book SYSTEM "book.dtd">` |
 
 ## Where an element ends
 
@@ -94,13 +83,15 @@ backslash less than the file.
 it is `/**/`. Each `//` is a comment of its own, and nothing in it is an escape. A writer never writes
 one, so `// by Frank Herbert` comes out as `/* by Frank Herbert */`.
 
-**Where they go.** Between nodes, or between the declarations of a DOCTYPE. An element's start, from its
-name to its `[`, can't hold one, and neither can a declaration, because XML has no place for it there.
-So `li /* why */ id="x"` and `li // why` with the `[` on the next line are errors. The comment goes in
-front of the element, or inside its brackets.
+**Where they go.** Between nodes. An element's start, from its name to its `[`, can't hold one, because
+XML has no place for it there. So `li /* why */ id="x"` and `li // why` with the `[` on the next line
+are errors. The comment goes in front of the element, or inside its brackets.
 
 **What they can't hold** is what XML's can't: `--`, a `-` at the end, or a control character. A divider
 like `// -----` is therefore an error. `// =====` is fine.
+
+**In a DOCTYPE,** where everything is as in XML, a comment is too: `<!-- why -->`. Each form is an error
+in the other's place.
 
 ## Instructions
 
@@ -113,24 +104,39 @@ book [
 ```
 
 **`<?target data?>`** is written exactly as in XML. The data is everything after the whitespace that
-follows the target, up to the first `?>`. Like a comment, it holds quotes, brackets and line breaks as
-they are. It has no escapes and needs none, because `?>` can't be in there in XML either. With no data
-it is `<?target?>`.
-
-What looks like attributes in `<?xml-stylesheet type="text/xsl" ?>` is one piece of data. XML sees only
-text there, so XON does too.
+follows the target, up to the first `?>`, even if it looks like attributes. Like a comment, it holds
+quotes, brackets and line breaks as they are. It has no escapes and needs none, because `?>` can't be in
+there in XML either. With no data it is `<?target?>`.
 
 **`<?xml version="1.0"?>`** is the exception. XML's own grammar gives it attributes, so here they are
 attributes as in an element, in double quotes. It isn't an instruction, and can only be the first thing
 in the file.
 
-**Where they go.** Where a comment can: between nodes, or between the declarations of a DOCTYPE. Their
-ends keep them apart from what is around them, so they need no whitespace.
+**Where they go.** Between nodes, or between the declarations of a DOCTYPE. Their ends keep them apart
+from what is around them, so they need no whitespace.
+
+## The DOCTYPE
+
+```
+<!DOCTYPE book SYSTEM "book.dtd" [
+  <!ELEMENT book (title,para+)>
+  <!ENTITY chapter2 SYSTEM "chapter2.xml">
+]>
+book id="b1" [
+  title [ "Dune" ]
+  &chapter2;
+]
+```
+
+**`<!DOCTYPE … [ … ]>`** is written exactly as in XML, with everything in it.
+
+**`&chapter2;`** is a reference to an entity, and goes between nodes. A character goes in a string, so
+`&lt;` and `&#169;` between nodes are errors. In a string, `&` means nothing: `"&lt;"` is four characters.
 
 ## Grammar
 
 `NCName` and `Char` are XML's. Whitespace may go between any two tokens below, except inside a
-`QName`, inside a comment or an instruction, where it is text, and right after `!`, `<?`, `&` and `%`.
+`QName` or a reference, inside a comment or an instruction, where it is text, and right after `<?`.
 
 ```
 document    = [ properties ] { misc } [ doctype { misc } ] element { misc }
@@ -144,17 +150,9 @@ misc        = comment | instruction
 comment     = "/*" { Char } "*/"                         up to the first "*/"
             | "//" { Char except line breaks }
 instruction = "<?" NCName [ whitespace { Char } ] "?>"   up to the first "?>"
-reference   = "&" NCName
+reference   = "&" NCName ";"
 
-doctype     = "!doctype" QName attributes [ "[" { declaration } "]" ]     public, system
-declaration = "!element"   QName string
-            | "!attribute" QName QName attributes                         type, use, default
-            | "!entity"    entity string
-            | "!entity"    entity attributes                              public, system, notation
-            | "!notation"  NCName attributes                              public, system
-            | "%" NCName
-            | misc
-entity      = [ "%" ] NCName
+doctype     = XML's "doctypedecl", with names that are QNames or NCNames where namespaces ask for it
 
 QName       = NCName [ ":" NCName ]
 string      = '"' { Char except '"' and '\' | escape } '"'
@@ -165,7 +163,7 @@ Whitespace has to go in two places:
 
 - **Between two names,** or they would be one: `a b`.
 - **Between a value and a name or a string,** where a value is any string that isn't text: an
-  attribute's or a declaration's. So `x="1" y="2"` and `x="1" "text"`, but `"text"em` is fine, and so
+  attribute's. So `x="1" y="2"` and `x="1" "text"`, but `"text"em` is fine, and so
   are `/* why */em` and `<?page-break?>em`.
 
 Beyond the grammar:
@@ -179,7 +177,7 @@ Beyond the grammar:
 - Anything XML can't hold is an error, so every valid file converts to XML. Control characters, and
   so `\b` and `\f`, need `version="1.1"`.
 - Curly braces and `#` mean nothing outside quotes, comments and instructions, and are an error there.
-  So is a `<` or a `?` that isn't the start or the end of an instruction.
+  So is a `<` or a `?` that isn't the start or the end of an instruction or of the DOCTYPE.
 
 ### XML's spaces are text
 
@@ -215,6 +213,8 @@ Otherwise:
 - Whitespace with a line break in it, which is how XML is indented, goes at the end of the line it
   ends.
 - `[` stays on the line of the last attribute.
+- In a DOCTYPE, each declaration starts a line. `<!ATTLIST>`s for one element with nothing in between
+  become one. With two attributes or more, each has a line of its own.
 
 ## The Information Set, property by property
 
@@ -226,7 +226,7 @@ Otherwise:
 | | version | `<?xml version="1.0"?>`. No `<?xml ?>`, no value |
 | | character encoding scheme | `encoding="…"`, or UTF-8 |
 | | standalone | `standalone="yes"` or `"no"`, or left out |
-| | notations, unparsed entities | `!notation` and `!entity` in the doctype |
+| | notations, unparsed entities | `<!NOTATION>` and `<!ENTITY>` in the DOCTYPE |
 | | base URI | Follows from where the file is |
 | | all declarations processed | Follows: false if there is an external DTD that wasn't read |
 | Element | namespace name, local name, prefix | `prefix:name`, with the namespace declared in scope |
@@ -236,28 +236,28 @@ Otherwise:
 | | in-scope namespaces, base URI, parent | Follow |
 | Attribute | namespace name, local name, prefix | As for elements |
 | | normalized value | The string. It means exactly what it says |
-| | specified | Written means specified. Left out, with a `default` declared, means not |
-| | attribute type | `type="…"` in `!attribute` |
+| | specified | Written means specified. Left out, with a default declared, means not |
+| | attribute type | In `<!ATTLIST>` |
 | | references, owner element | Follow |
 | Processing instruction | target, content | `<?target content?>` |
 | | notation, base URI, parent | Follow |
-| Unexpanded entity reference | name | `&name` |
-| | system and public identifier | `!entity name public="…" system="…"` |
+| Unexpanded entity reference | name | `&name;` |
+| | system and public identifier | `<!ENTITY name PUBLIC "…" "…">` |
 | | declaration base URI, parent | Follow |
 | Character | character code | The character, or an escape |
-| | element content whitespace | Follows from `!element` |
+| | element content whitespace | Follows from `<!ELEMENT>` |
 | | parent | Follows |
 | Comment | content | `/*content*/` |
-| Document type declaration | system and public identifier | `!doctype name public="…" system="…"` |
+| Document type declaration | system and public identifier | `<!DOCTYPE name PUBLIC "…" "…">` |
 | | children | `<?target content?>` among the declarations |
-| Unparsed entity | name, identifiers, notation name | `!entity name system="…" notation="…"` |
-| | notation, declaration base URI | Follow |
-| Notation | name, identifiers | `!notation name public="…" system="…"` |
-| | declaration base URI | Follows |
+| Unparsed entity | name, identifiers, notation name | `<!ENTITY name SYSTEM "…" NDATA …>` |
+| Notation | name, identifiers | `<!NOTATION name SYSTEM "…">` |
+| | declaration base URI, an entity's notation | Follow |
 | Namespace | prefix, namespace name | The `xmlns` attributes in scope |
 
 **Kept, though the Information Set leaves it out.** Attribute order, the DOCTYPE name, element
-content models, default values, declaration order and comments inside a DOCTYPE.
+content models, default values, declaration order, references to parameter entities and comments inside
+a DOCTYPE.
 
 **Not kept, and not in the Information Set.** CDATA section boundaries (the text stays), `<a/>`
 against `<a></a>`, quote style, character references against plain characters, whitespace inside
@@ -267,8 +267,9 @@ tags, and entity boundaries once an entity has been expanded.
 
 ## Earlier versions
 
-- **0.4** wrote an instruction as `?target "data"`, the XML declaration as `!document version="1.0"`,
-  and a reference to a parameter entity as `&%name`.
+- **0.4** wrote an instruction as `?target "data"`, the XML declaration as `!document version="1.0"`, a
+  DOCTYPE as `!doctype book system="book.dtd" [ !element book "(title,para+)" ]`, and a reference as
+  `&chapter2`.
 - **0.3** wrote a comment as `# " why "`.
 - **0.2** put everything but text in braces: `{ ul { li id="x" { br } "Hello" } }`. It isn't in
   this repository.

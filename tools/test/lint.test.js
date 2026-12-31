@@ -19,7 +19,7 @@ const CASES = {
     bad: ['a xmlns:p="u"', 'a xmlns:p="u" select="pp:b xp:c"'],
     good: ['a xmlns:p="u" [ p:b ]', 'a xmlns:p="u" [ b p:x="" ]', 'a xmlns:p="u" [ b select="@x | p:c" ]',
       'a xmlns:p="u" exclude-result-prefixes="q p"', 'a xmlns="u"', 'a xmlns:p="u" [ b type="p:int" ]',
-      '!doctype a [ !element p:b "EMPTY" ] a xmlns:p="u"'],
+      '<!DOCTYPE a [ <!ELEMENT p:b EMPTY> ]> a xmlns:p="u"'],
   },
   'repeated-namespace': {
     bad: ['a xmlns:p="u" [ p:b xmlns:p="u" ]', 'a xmlns="u" [ b xmlns="u" ]', 'a xmlns=""'],
@@ -36,7 +36,7 @@ const CASES = {
   },
   'xml-escape': {
     bad: ['a [ "x &lt; y" ]', 'a x="&#160;"', 'a [ "&#x41;" ]'],
-    good: ['a [ "AT&T; x" ]', 'a [ "&copy;" ]', '!doctype a [ !entity e "&lt;" ] a', 'a [ /* &lt; */ ]'],
+    good: ['a [ "AT&T; x" ]', 'a [ "&copy;" ]', '<!DOCTYPE a [ <!ENTITY e "&#38;lt;"> ]> a', 'a [ /* &lt; */ ]'],
   },
   'missing-space': {
     bad: ['p [ "Hello" b [ "world" ] ]', 'p [ b [ "Hello" ] "world" ]'],
@@ -84,7 +84,11 @@ test('says how to write an instruction from before version 0.5', () => {
   assert.deepEqual(messages('a [ ?php "echo \\"x\\"; " ]'),
     ['an instruction is written <?php echo "x"; ?> in XON, not ?target "data"']);
   assert.deepEqual(messages('!doctype a [ &%p ] a'),
-    ['a reference to a parameter entity is written %name in XON, not &%name']);
+    ['a DOCTYPE is written <!DOCTYPE ...> in XON, as in XML, not !doctype']);
+  assert.deepEqual(messages('<!DOCTYPE a [ &%p ]> a [ &e ]'), [
+    'a reference to a parameter entity is written %p; in XON, as in XML',
+    "a reference to an entity is written &e; in XON, with the ';'",
+  ]);
   assert.match(messages('a [ <?p x ]')[0], /line 1 never closes/);
 });
 

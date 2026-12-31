@@ -20,7 +20,8 @@ An element is its name, its attributes, and then its children in `[ ]`. An empty
 and text is always in quotes. That comes from a whole stylesheet,
 [reading-list.xsl.xon](samples/reading-list.xsl.xon), which Java's own XSLT processor runs as it is.
 
-Comments are written as in C, with `/* */`. A reader takes `//` too.
+Comments are written as in C, with `/* */`. A reader takes `//` too. Instructions, the DOCTYPE and
+references to entities are written as in XML.
 
 ## Principles
 
@@ -29,6 +30,7 @@ Comments are written as in C, with `/* */`. A reader takes `//` too.
 - **A diff shows what changed.** Attributes keep their order, so the edit isn't buried under a reshuffle.
 - **Open and save without noise.** After the first pass, every trip there and back gives the same bytes.
 - **Every file reads alike.** A formatted file has one form for each thing, whoever wrote it.
+- **What you know still works.** Instructions, a DOCTYPE and entities are as in XML, and can be pasted.
 
 [GRAMMAR.md](../spec/GRAMMAR.md#principles) has the exact rule behind each.
 
@@ -105,17 +107,17 @@ Here the `]` of `em` is missing. The brackets alone would put the second `li` in
 only complain at the end of the file. The indentation puts it back where it was meant to be. In a file
 whose brackets add up, indentation has no say. [RECOVERY.md](../spec/RECOVERY.md) has all the rules.
 
-To see how good the guesses are, one character was taken out of a real file, about 900 times for each
-kind, and the repaired document compared with the original:
+To see how good the guesses are, one character was taken out of one of 6,800 real files, about 900 times
+for each kind, and the repaired document compared with the original:
 
 | Taken out | The original comes back |
 |---|---:|
-| A `]` | 898 of 898 |
-| A `[` | 896 of 898 |
-| A quote | 879 of 900 |
+| A `]` | 895 of 897 |
+| A `[` | 890 of 897 |
+| A quote | 812 of 900 |
 
 The rest are repaired too, but into something else. A quote missing in front of a few words, for
-example, makes elements of them. These are files laid out by this writer. Without any indentation, a
+example, makes elements of them, and in a DOCTYPE it loses the declaration. These are files laid out by this writer. Without any indentation, a
 missing `]` goes to the end of the file.
 
 ## Loops
@@ -197,7 +199,8 @@ report the spacing there, and `to-xml` adds none.
 ## A limit that comes from the XML parser
 
 An entity that is declared only in an external DTD and used inside an *attribute* disappears, and
-neither Apache Xerces nor the JDK says so. In text, the reference is kept.
+neither Apache Xerces nor the JDK says so. In text, the reference is kept, and so is a `%name;` among the
+declarations.
 
 ## Tests
 
@@ -210,18 +213,19 @@ folder of yours through the loop.
 ## Size
 
 Both sides hold the same information, with indentation dropped. "Laid out" compares both indented,
-in the style of the original file. "0.2" is the version that had braces around every element.
+in the style of the original file. "0.2" is the version that had braces around every element. A
+DOCTYPE is the same in both.
 
 | File | XML | XON | | 0.2 | gzip | | Laid out |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Keyboard layouts (nested elements) | 40,922 | 27,024 | −34% | −34% | 4,688 → 4,390 | −6% | −18% |
-| Maven parent POM | 60,347 | 46,880 | −22% | −22% | 13,933 → 12,548 | −10% | −14% |
-| Word document body | 710,461 | 551,598 | −22% | −19% | 41,451 → 39,229 | −5% | −11% |
-| MIME types | 2,245,826 | 1,915,247 | −15% | −13% | 337,223 → 329,843 | −2% | −9% |
-| DocBook manual | 126,396 | 114,827 | −9% | −9% | 30,245 → 29,620 | −2% | −4% |
-| Locale data (mostly attributes) | 363,214 | 349,303 | −4% | −2% | 60,101 → 59,808 | 0% | +18% |
-| Language codes (attributes only) | 894,917 | 879,183 | −2% | −1% | 108,074 → 107,946 | 0% | −2% |
-| SVG icon | 77,977 | 77,386 | −1% | −1% | 12,292 → 12,250 | 0% | −1% |
+| Keyboard layouts (nested elements) | 40,922 | 27,023 | −34% | −34% | 4,688 → 4,403 | −6% | −18% |
+| Maven parent POM | 60,347 | 46,878 | −22% | −22% | 13,880 → 12,500 | −10% | −14% |
+| XSLT stylesheet | 240,357 | 200,593 | −17% | −15% | 29,001 → 27,297 | −6% | −10% |
+| MIME types | 2,245,826 | 1,914,751 | −15% | −13% | 337,891 → 330,103 | −2% | −9% |
+| Word styles | 349,459 | 303,439 | −13% | −11% | 11,145 → 10,692 | −4% | −11% |
+| Locale data (mostly attributes) | 363,214 | 349,303 | −4% | −2% | 59,308 → 58,980 | −1% | +18% |
+| Language codes (attributes only) | 894,917 | 878,821 | −2% | −1% | 107,895 → 107,772 | 0% | −2% |
+| SVG logo | 883,795 | 876,341 | −1% | 0% | 285,324 → 284,971 | 0% | −1% |
 
 What it saves is end tags, and the `</>` around an empty element. Gzip already removes most of what
 they cost. A file made of attributes has few end tags. The locale data grows when laid out because its elements mix comments

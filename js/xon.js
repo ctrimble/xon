@@ -19,6 +19,7 @@
  *   ignorableWhitespace(text)                 the spacing between nodes in XON
  *   comment(text), processingInstruction(target, data), skippedEntity(name)
  *   startDTD(name, publicId, systemId), endDTD()
+ *   startEntity(name), endEntity(name)        around what a parameter entity's text declares
  *   elementDecl(name, model), attributeDecl(element, name, type, use, value)
  *   internalEntityDecl(name, value), externalEntityDecl(name, publicId, systemId)
  *   unparsedEntityDecl(name, publicId, systemId, notation), notationDecl(name, publicId, systemId)
@@ -29,6 +30,7 @@
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
 const END = -1;
+const QUOTE = 0x22;
 
 /** A mistake in a document, and where it is. Lines and columns count from 1. */
 export class MarkupError extends Error {
@@ -85,6 +87,9 @@ function isQName(s) {
 
 const ILLEGAL_10 = /[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u;
 const ILLEGAL_11 = /[^\u0001-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u;
+
+/** What XML 1.1 refuses when it is written as it is. */
+const RESTRICTED_11 = /[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028]/;
 
 /** Characters that XML holds only as references, since a parser refuses them or changes them. */
 const REFERRED_10 = /\r/;
@@ -343,9 +348,10 @@ export const OWN_LINES = 0;
  *     longer than this, not counting the indentation in front of it.
  * hanging: whether the first of those attributes stays beside the name, with the others under it.
  * attributeIndent: what the lines of attributes add to the tag's own indentation otherwise.
+ * listIndent: what the lines of an <!ATTLIST> add to its own indentation. Without it, that is indent.
  */
 export const DEFAULT_STYLE = Object.freeze(
-  { indent: '  ', attributeWidth: 100, hanging: false, attributeIndent: '    ' });
+  { indent: '  ', attributeWidth: 100, hanging: false, attributeIndent: '    ', listIndent: '  ' });
 
 /** One measure for both formats, so that a document gets the same breaks in each. */
 function tagWidth(name, attributes) {
@@ -371,6 +377,12 @@ class StyleEvidence {
     this.indents = new Map();
     this.otherIndents = new Map(); // what less likely places say, for when no others do
     this.attributeIndents = new Map();
+    this.listIndents = new Map();
+  }
+
+  /** Notes where the attributes stand in an <!ATTLIST> that has a line for each. */
+  list(lineIndent, space) {
+    if (breaksLine(space)) vote(this.listIndents, lineIndent, space);
   }
 
   /** spaces: the whitespace before each attribute. lineIndent: what starts the tag's line. */
@@ -405,6 +417,7 @@ class StyleEvidence {
       attributeWidth: this.width(hanging ? 'hanging' : 'own-lines'),
       hanging,
       attributeIndent: winner(this.attributeIndents, indent + indent),
+      listIndent: winner(this.listIndents, indent),
     };
   }
 
@@ -585,6 +598,26 @@ function afterDoctype(xml, i, after) {
 }
 
 const PREDEFINED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+/**
+ * The reference to a character that is here, { written, value, end }, or null. &lt; and four more are
+ * such references too, whatever a DOCTYPE says of them.
+ */
+export function characterReference(text, offset, xml11 = false) {
+  const reference = /&(?:#(x[0-9a-fA-F]+|[0-9]+);|([a-z]+)(;?))/y;
+  reference.lastIndex = offset;
+  const found = reference.exec(text);
+  if (!found) return null;
+  const [all, number, name, closed] = found;
+  const end = reference.lastIndex;
+  if (name) {
+    const next = text.codePointAt(end);
+    return Object.hasOwn(PREDEFINED, name) && (closed || next === undefined || !isNamePart(next))
+      ? { written: `&${name};`, value: PREDEFINED[name], end } : null;
+  }
+  const c = number[0] === 'x' ? parseInt(number.slice(1), 16) : parseInt(number, 10);
+  return isChar(c, xml11) ? { written: all, value: String.fromCodePoint(c), end } : null;
+}
 
 /** Line breaks and tabs in an attribute are spaces to a parser. Other entities stay as text. */
 function unescaped(value) {
@@ -803,12 +836,626 @@ class Reader {
   }
 }
 
+// ------------------------------------------------------------------------------- The DOCTYPE
+
+/** Entities can be made to grow without end, so there is one. */
+const MOST_EXPANDED = 10_000_000;
+
+/**
+ * What a DOCTYPE takes. It is the same in both formats, so both readers read it here. This doesn't
+ * validate, and never loads anything: an external entity is reported as skipped and an external DTD by
+ * its identifiers.
+ */
+export class DoctypeReader extends Reader {
+  constructor(text, handler) {
+    super(text, handler);
+    this.whole = text;
+    this.inputs = []; // the texts around the entity being read, innermost last
+    this.entity = null;
+    this.depth = 0; // how many elements were open where this entity began
+    this.generalEntities = new Map();
+    this.parameterEntities = new Map();
+    this.skippedParameterEntity = false;
+    this.declaring = null; // the entity whose declaration was read last, or is being read
+    this.expanded = 0;
+    this.report = {
+      cdataSections: 0, characterReferences: 0, expandedEntities: new Set(),
+      lostReferences: [],
+    };
+  }
+
+  /** Inside an entity, that is the reference in the document that led there. */
+  offset() {
+    return this.inputs.length > 0 ? this.inputs[0].from : this.pos;
+  }
+
+  source() {
+    return this.whole;
+  }
+
+  show() {
+    return this.inputs.length > 0 && this.peek() === END
+      ? `the end of the entity '${this.entity}'` : super.show();
+  }
+
+  at(s) {
+    return this.text.startsWith(s, this.pos);
+  }
+
+  take(s) {
+    if (!this.at(s)) return false;
+    this.pos += s.length;
+    return true;
+  }
+
+  expect(s, where) {
+    if (!this.take(s)) throw this.error(`expected '${s}' ${where} but found ${this.show()}`);
+  }
+
+  skipSpace() {
+    const start = this.pos;
+    while (isSpace(this.peek())) this.pos++;
+    return this.pos > start;
+  }
+
+  needSpace(where) {
+    if (!this.skipSpace()) throw this.error(`expected whitespace ${where} but found ${this.show()}`);
+  }
+
+  /** Reads up to a delimiter, checking the characters. What this belongs to has begun at `opened`. */
+  until(end, what, opened = this.pos) {
+    const start = this.pos;
+    const i = this.text.indexOf(end, start);
+    const content = this.text.slice(start, i < 0 ? this.text.length : i);
+    this.check(content, start);
+    if (i < 0) {
+      const inside = this.inputs.length > 0;
+      const { line } = this.whereAt(inside ? this.offset() : opened);
+      if (!inside) this.pos = this.text.length;
+      throw this.error(`the ${what} that opened on line ${line} never closes`);
+    }
+    this.pos = i + end.length;
+    return this.withoutReturns(content);
+  }
+
+  /** A line break is one \n however the file was saved. In an entity's text it was a reference. */
+  withoutReturns(text) {
+    return this.inputs.length === 0 ? lineBreaks(text) : text;
+  }
+
+  /** Refuses a character that XML can't have as it is. */
+  check(text, offset) {
+    const places = [(this.xml11 ? ILLEGAL_11 : ILLEGAL_10).exec(text),
+      this.xml11 && this.inputs.length === 0 ? RESTRICTED_11.exec(text) : null]
+      .filter((found) => found !== null).map((found) => found.index);
+    if (places.length === 0) return;
+    const i = Math.min(...places);
+    const c = text.codePointAt(i);
+    if (this.inputs.length === 0) this.pos = offset + i;
+    throw this.error(`the character ${hex(c)} ` + (isChar(c, this.xml11)
+      ? 'has to be a reference' : `can't appear in XML ${this.xml11 ? '1.1' : '1.0'}`));
+  }
+
+  /** Text in either kind of quotes, as it is. */
+  literal(what) {
+    const quote = this.text[this.pos];
+    if (quote !== '"' && quote !== "'") {
+      throw this.error(`expected ${what} in quotes but found ${this.show()}`);
+    }
+    this.pos++;
+    return this.until(quote, `text of ${what}`, this.pos - 1);
+  }
+
+  xmlComment() {
+    const start = this.pos;
+    this.pos += 4;
+    const text = this.until('--', 'comment', start);
+    if (!this.take('>')) {
+      if (this.inputs.length === 0) this.pos -= 2;
+      throw this.error('a comment can\'t contain "--" or end with "-"');
+    }
+    this.send('comment', text);
+  }
+
+  xmlInstruction() {
+    const start = this.pos;
+    this.pos += 2;
+    const target = this.ncName('a processing instruction target');
+    if (target === 'xml') throw this.error('the XML declaration goes at the very start');
+    if (!this.skipSpace() && !this.at('?>')) {
+      throw this.error(`expected whitespace or '?>' after '${target}' but found ${this.show()}`);
+    }
+    const data = this.until('?>', 'instruction', start);
+    this.reject(instructionProblem(target, data, this.xml11));
+    this.send('processingInstruction', target, data);
+  }
+
+  enter(name, text) {
+    if (this.entity === name || this.inputs.some((i) => i.entity === name)) {
+      throw this.error(`the entity '${name}' contains itself`);
+    }
+    this.grow(text);
+    this.inputs.push({
+      text: this.text, pos: this.pos, entity: this.entity, depth: this.depth, from: this.pos,
+    });
+    this.text = text;
+    this.pos = 0;
+    this.entity = name;
+    this.depth = this.open.length;
+  }
+
+  leave() {
+    const { text, pos, entity, depth } = this.inputs.pop();
+    Object.assign(this, { text, pos, entity, depth });
+  }
+
+  grow(text) {
+    this.expanded += text.length + 1;
+    if (this.expanded > MOST_EXPANDED) {
+      throw this.error('the entities expand to more text than this reader takes');
+    }
+  }
+
+  /** Reads what follows an ampersand up to the semicolon, and gives the character or the name. */
+  referenceName() {
+    if (this.take('#')) {
+      const start = this.pos - 2;
+      const digits = this.take('x') ? /[0-9a-fA-F]+/y : /[0-9]+/y;
+      digits.lastIndex = this.pos;
+      const found = digits.exec(this.text);
+      if (!found) throw this.error(`expected a character's number but found ${this.show()}`);
+      this.pos += found[0].length;
+      this.expect(';', 'after a character reference');
+      const c = Math.min(parseInt(found[0], this.text[start + 2] === 'x' ? 16 : 10), 0x110000);
+      if (!isChar(c, this.xml11)) {
+        throw this.error(`the character ${hex(c)} can't appear in XML ${this.xml11 ? '1.1' : '1.0'}`);
+      }
+      this.report.characterReferences++;
+      return { character: String.fromCodePoint(c) };
+    }
+    const name = this.ncName("an entity name after '&'");
+    this.expect(';', `after '&${name}'`);
+    return Object.hasOwn(PREDEFINED, name) ? { character: PREDEFINED[name] } : { name };
+  }
+
+  attributeValue(name) {
+    const quote = this.text[this.pos];
+    if (quote !== '"' && quote !== "'") {
+      throw this.error(`expected the value of '${name}' in quotes but found ${this.show()}`);
+    }
+    this.pos++;
+    const value = this.normalizedValue(quote);
+    this.pos++;
+    return value;
+  }
+
+  /** Reads up to a quote, or to the end of an entity's text, and expands what it refers to. */
+  normalizedValue(quote) {
+    let value = '';
+    let from = this.pos;
+    const flush = () => {
+      const found = this.text.slice(from, this.pos);
+      this.check(found, from);
+      value += this.withoutReturns(found).replace(/[\t\n\r]/g, ' ');
+    };
+    while (true) {
+      const c = this.text[this.pos];
+      if (c === quote || c === undefined) {
+        flush();
+        if (c === undefined && quote !== undefined) {
+          throw this.error("the attribute's value never closes");
+        }
+        return value;
+      }
+      if (c === '<') {
+        flush();
+        throw this.error("'<' can't appear in an attribute. Write &lt;");
+      }
+      if (c !== '&') {
+        this.pos++;
+        continue;
+      }
+      flush();
+      this.pos++;
+      const { character, name } = this.referenceName();
+      value += character ?? this.entityInValue(name);
+      from = this.pos;
+    }
+  }
+
+  /** Leaves out what only an unread file can declare, and says so afterwards. */
+  lostReference(name) {
+    // XML wants it declared before the default that uses it. An external DTD comes after all of
+    // this, so only an unread parameter entity can have declared it by now.
+    if (this.inDefault && !this.skippedParameterEntity) {
+      throw this.error(`the entity '${name}' has to be declared before a default that uses it`);
+    }
+    this.report.lostReferences.push({ name, line: this.locator.line });
+    return '';
+  }
+
+  /** The text of an entity that an attribute refers to. */
+  entityInValue(name) {
+    const entity = this.generalEntities.get(name);
+    if (entity && entity.value === undefined) {
+      throw this.error(`the entity '${name}' is in another file, so an attribute can't use it`);
+    }
+    if (!entity) {
+      if (!this.undeclaredEntitiesAllowed) {
+        throw this.error(`the entity '${name}' is not declared`);
+      }
+      return this.lostReference(name);
+    }
+    this.report.expandedEntities.add(name);
+    this.enter(name, entity.value);
+    const value = this.normalizedValue(undefined);
+    this.leave();
+    return value;
+  }
+
+  /** Reads all of <!DOCTYPE … [ … ]>. */
+  doctype() {
+    this.take('<!DOCTYPE');
+    this.needSpace('after <!DOCTYPE');
+    const name = this.qName("the DOCTYPE's root element name");
+    const separated = this.skipSpace();
+    const [publicId, systemId] = separated ? this.externalId(false) : [null, null];
+    this.skipSpace();
+    this.undeclaredEntitiesAllowed = systemId !== null && !this.standalone;
+    const subset = this.take('[');
+    this.send('startDTD', name, publicId, systemId);
+    if (subset) {
+      this.subset();
+      this.skipSpace();
+    }
+    this.expect('>', 'at the end of the DOCTYPE');
+    this.send('endDTD');
+  }
+
+  subset() {
+    while (!this.subsetEnd()) this.markup();
+  }
+
+  /** Reads what the text of the entities says that this is in, and nothing after them. */
+  readEntity() {
+    while (this.inputs.length > 0) {
+      this.skipSpace();
+      if (this.peek() === END) this.leaveEntity();
+      else this.markup();
+    }
+  }
+
+  /** Only a parameter entity has events around what its text says. */
+  leaveEntity() {
+    const { entity } = this;
+    this.leave();
+    if (entity.startsWith('%')) this.send('endEntity', entity);
+  }
+
+  subsetEnd() {
+    this.betweenDeclarations();
+    while (this.inputs.length > 0 && this.peek() === END) {
+      this.leaveEntity();
+      this.betweenDeclarations();
+    }
+    return this.inputs.length === 0 && this.take(']');
+  }
+
+  /** Skips the whitespace in front of a declaration. */
+  betweenDeclarations() {
+    this.skipSpace();
+  }
+
+  markup() {
+    if (this.at('<!--')) this.xmlComment();
+    else if (this.at('<?')) this.xmlInstruction();
+    else if (this.take('%')) this.parameterReference();
+    else if (this.take('<!ELEMENT')) this.elementDeclaration();
+    else if (this.take('<!ATTLIST')) this.attributeDeclarations();
+    else if (this.take('<!ENTITY')) this.entityDeclaration();
+    else if (this.take('<!NOTATION')) this.notationDeclaration();
+    else if (this.at('<![')) throw this.error('<![ is only allowed in an external DTD');
+    else if (this.peek() === END) throw this.error('the DOCTYPE never closes');
+    else throw this.error(`expected a declaration or ']' in the DOCTYPE but found ${this.show()}`);
+  }
+
+  parameterReference() {
+    const name = '%' + this.ncName("an entity name after '%'");
+    this.expect(';', `after '${name}'`);
+    this.refer(name);
+  }
+
+  /** Reads the text of a parameter entity next, if it has any here. */
+  refer(name) {
+    const entity = this.parameterEntities.get(name);
+    if (entity?.value === undefined) {
+      this.undeclaredEntitiesAllowed = !this.standalone;
+      this.skippedParameterEntity = true;
+      this.send('skippedEntity', name);
+    } else {
+      this.enter(name, entity.value);
+      this.send('startEntity', name);
+    }
+  }
+
+  /** Reads the '>' that every declaration ends with. */
+  endDeclaration(what) {
+    this.skipSpace();
+    this.expect('>', `at the end of the declaration of ${what}`);
+  }
+
+  elementDeclaration() {
+    this.needSpace('after <!ELEMENT');
+    const name = this.qName('an element name');
+    this.needSpace(`after '${name}'`);
+    const from = this.pos;
+    let end = from;
+    while (end < this.text.length && !'<>'.includes(this.text[end])) end++;
+    const model = this.text.slice(from, end).replace(/[ \t\r\n]+/g, ' ').replace(/ $/, '');
+    this.reject(DtdSyntax.modelProblem(model));
+    this.pos = end;
+    this.endDeclaration(`'${name}'`);
+    this.send('elementDecl', name, DtdSyntax.compact(model));
+  }
+
+  attributeDeclarations() {
+    const start = this.pos;
+    this.needSpace('after <!ATTLIST');
+    const element = this.qName('an element name');
+    const from = this.pos;
+    let space = '';
+    let count = 0;
+    while (true) {
+      const separated = this.skipSpace();
+      if (count === 0) space = this.text.slice(from, this.pos);
+      const c = this.text.codePointAt(this.pos);
+      if (c === undefined || !isNameStart(c)) break;
+      if (!separated) throw this.error(`expected whitespace but found ${this.show()}`);
+      const name = this.qName('an attribute name');
+      this.needSpace(`after '${name}'`);
+      const type = this.attributeType(name);
+      this.needSpace(`after the type of '${name}'`);
+      const use = ['#REQUIRED', '#IMPLIED', '#FIXED'].find((u) => this.take(u)) ?? null;
+      if (use === '#FIXED') this.needSpace('after #FIXED');
+      this.inDefault = true;
+      const value = use === '#REQUIRED' || use === '#IMPLIED'
+        ? null : DtdSyntax.normalize(type, this.attributeValue(name));
+      this.inDefault = false;
+      this.attributeDeclaration(element, name, type, use, value);
+      count++;
+    }
+    if (count > 1) this.attributeList(start, space);
+    this.endDeclaration(`the attributes of '${element}'`);
+  }
+
+  /** Notes a list of attributes: where it starts, and the whitespace in front of the first. */
+  attributeList() {}
+
+  attributeType(name) {
+    const { text } = this;
+    const from = this.pos;
+    let end = from;
+    while (text[end] >= 'A' && text[end] <= 'Z') end++;
+    const word = text.slice(from, end);
+    let list = end;
+    while (word === 'NOTATION' && isSpace(text.charCodeAt(list))) list++;
+    if (text[list] === '(' && (word === '' || list > end)) {
+      const close = text.indexOf(')', list);
+      end = close < 0 ? list : close + 1;
+    }
+    if (end === from) {
+      throw this.error(`expected the type of '${name}' but found ${this.show()}`);
+    }
+    const type = text.slice(from, end).replace(/[ \t\r\n]+/g, ' ');
+    this.reject(DtdSyntax.attributeProblem(type, '#IMPLIED', null));
+    this.pos = end;
+    return DtdSyntax.compact(type);
+  }
+
+  /** Only the first declaration counts, and an XML parser reports no other. */
+  attributeDeclaration(element, name, type, use, value) {
+    if (this.declareAttribute(element, name, type, value)) {
+      this.send('attributeDecl', element, name, type, use, value);
+    }
+  }
+
+  entityDeclaration() {
+    this.needSpace('after <!ENTITY');
+    const parameter = this.take('%');
+    if (parameter) this.needSpace("after '%'");
+    const name = (parameter ? '%' : '') + this.ncName('an entity name');
+    this.declaring = name;
+    this.needSpace(`after '${name}'`);
+    const what = `the entity '${name}'`;
+    if (this.peek() === QUOTE || this.peek() === 0x27) {
+      const value = this.entityValue(name);
+      this.endDeclaration(what);
+      if (this.declareEntity(name, { value })) this.send('internalEntityDecl', name, value);
+      return;
+    }
+    const [publicId, systemId] = this.externalId(false);
+    if (systemId === null) {
+      throw this.error(`expected the text of '${name}' or its identifiers but found ${this.show()}`);
+    }
+    const separated = this.skipSpace();
+    if (!parameter && this.at('NDATA')) {
+      if (!separated) throw this.error('expected whitespace before NDATA');
+      this.pos += 5;
+      this.needSpace('after NDATA');
+      const notation = this.ncName('a notation name');
+      this.endDeclaration(what);
+      if (this.declareEntity(name, { unparsed: true })) {
+        this.send('unparsedEntityDecl', name, publicId, systemId, notation);
+      }
+      return;
+    }
+    this.endDeclaration(what);
+    if (this.declareEntity(name, {})) this.send('externalEntityDecl', name, publicId, systemId);
+  }
+
+  /**
+   * Notes an entity: { value } if it has text of its own. Says whether to report it. Only the first
+   * declaration counts. Apache Xerces leaves out some of the others, and the Java version with it, so
+   * this does too.
+   */
+  declareEntity(name, entity) {
+    const entities = name.startsWith('%') ? this.parameterEntities : this.generalEntities;
+    const isNew = !entities.has(name);
+    if (isNew) entities.set(name, entity);
+    return isNew || name.startsWith('%') || entity.unparsed === true;
+  }
+
+  /** An entity's text, in which only references to characters are replaced yet. */
+  entityValue(name) {
+    const quote = this.text[this.pos++];
+    let value = '';
+    let from = this.pos;
+    const flush = () => {
+      const found = this.text.slice(from, this.pos);
+      this.check(found, from);
+      value += this.withoutReturns(found);
+    };
+    while (true) {
+      const c = this.text[this.pos];
+      if (c === undefined || c === quote) {
+        flush();
+        if (c === undefined) throw this.error(`the text of the entity '${name}' never closes`);
+        this.pos++;
+        return value;
+      }
+      if (c === '%') {
+        throw this.error("'%' can't appear in an entity's text here. Write &#37;");
+      }
+      if (c === '&') {
+        flush();
+        from = this.pos++;
+        const { character } = this.referenceName();
+        if (this.text[from + 1] === '#') {
+          value += character;
+          from = this.pos;
+        } // Any other stays as it is, but it has to look like one.
+      } else {
+        this.pos++;
+      }
+    }
+  }
+
+  notationDeclaration() {
+    this.needSpace('after <!NOTATION');
+    const name = this.ncName('a notation name');
+    this.needSpace(`after '${name}'`);
+    const [publicId, systemId] = this.externalId(true);
+    this.reject(externalIdProblem(publicId, systemId, true, this.xml11));
+    this.endDeclaration(`the notation '${name}'`);
+    this.send('notationDecl', name, publicId, systemId);
+  }
+
+  /** Reads PUBLIC "…" "…" or SYSTEM "…", if one is here. A notation can have PUBLIC "…" alone. */
+  externalId(notation) {
+    let publicId = null;
+    if (this.take('PUBLIC')) {
+      this.needSpace('after PUBLIC');
+      publicId = this.literal('the public identifier').replace(/[ \n\r]+/g, ' ').replace(/^ | $/g, '');
+      const separated = this.skipSpace();
+      if (notation && this.peek() !== QUOTE && this.peek() !== 0x27) return [publicId, null];
+      if (!separated && (this.peek() === QUOTE || this.peek() === 0x27)) {
+        throw this.error('expected whitespace after the public identifier');
+      }
+    } else if (this.take('SYSTEM')) {
+      this.needSpace('after SYSTEM');
+    } else {
+      return [null, null];
+    }
+    const systemId = this.literal('the system identifier');
+    this.reject(externalIdProblem(publicId, systemId, notation, this.xml11));
+    return [publicId, systemId];
+  }
+}
+
 // ------------------------------------------------------------------------------- Reading XON
 
-const [OPEN, CLOSE, QUOTE, BACKSLASH, PERCENT] = ['[', ']', '"', '\\', '%'].map(code);
 const OLD_XML = 'the XML declaration is written <?xml version="1.0"?> in XON, not ';
+const MISPLACED_XML = '<?xml goes before everything else, and only once';
+const XML_COMMENT =
+  'a comment is written /* text */ in XON, not <!-- text -->. Only a DOCTYPE has those';
+const OLD_DECLARATIONS = {
+  element: 'ELEMENT', attribute: 'ATTLIST', entity: 'ENTITY', notation: 'NOTATION',
+};
 
-class XonReader extends Reader {
+/** The same with what only XON says about a DOCTYPE, which is mostly how to write it. */
+export class XonDoctypeReader extends DoctypeReader {
+  subset() {
+    this.inSubset = true;
+    super.subset();
+    this.inSubset = false;
+  }
+
+  /** Says how something from outside a DOCTYPE, or from before version 0.5, is written in it. */
+  markup() {
+    const c = this.text[this.pos];
+    if (c === '/' && (this.at('/*') || this.at('//'))) {
+      throw this.error('a comment in a DOCTYPE is written <!-- text -->, as in XML, not /* text */');
+    }
+    if (c === '?') throw this.oldInstruction();
+    if (c === '!') throw this.oldDeclaration();
+    if (c === '&') {
+      throw this.error("a reference among the declarations is to a parameter entity, like %name;");
+    }
+    super.markup();
+  }
+
+  xmlInstruction() {
+    if (this.inputs.length > 0) super.xmlInstruction();
+    else this.instruction();
+  }
+
+  /** Unlike an XML parser, this reports every declaration, as each may be there to be kept. */
+  attributeDeclaration(element, name, type, use, value) {
+    this.declareAttribute(element, name, type, value);
+    this.send('attributeDecl', element, name, type, use, value);
+  }
+
+  declareEntity(name, entity) {
+    super.declareEntity(name, entity);
+    return true;
+  }
+
+  lostReference(name) {
+    throw this.error(`the entity '${name}' is not declared here, so an attribute can't use it`);
+  }
+
+  /** The mistake of writing a declaration as before version 0.5, with only an exclamation mark. */
+  oldDeclaration() {
+    const keyword = this.wordAfterMark();
+    return this.error(oldDeclarationProblem(keyword)
+      ?? "expected a declaration or ']' in the DOCTYPE but found '!'");
+  }
+
+  /** The mistake of writing an instruction as before version 0.5, with only a question mark. */
+  oldInstruction() {
+    return this.error(this.wordAfterMark() === 'xml' ? OLD_XML + '?xml'
+      : 'an instruction is written <?target data?> in XON, not ?target "data"');
+  }
+
+  /** The name after a character that is out of place, if there is one. */
+  wordAfterMark() {
+    const start = this.pos;
+    this.pos++;
+    const c = this.text.codePointAt(this.pos);
+    const word = c !== undefined && isNameStart(c) ? this.nameHere() : '';
+    this.pos = start;
+    return word;
+  }
+}
+
+/** Says how a declaration from before version 0.5 is written now, or gives null if it is none. */
+export const oldDeclarationProblem = (keyword) => (Object.hasOwn(OLD_DECLARATIONS, keyword)
+  ? `a declaration is written <!${OLD_DECLARATIONS[keyword]} ...> in XON, as in XML, not !${keyword}`
+  : null);
+
+const [OPEN, CLOSE, BACKSLASH] = ['[', ']', '\\'].map(code);
+
+class XonReader extends XonDoctypeReader {
   constructor(text, handler, layout, evidence = null) {
     super(text, handler);
     this.layout = layout;
@@ -825,14 +1472,11 @@ class XonReader extends Reader {
     this.first = true;
     this.seenRoot = false;
     this.seenDoctype = false;
-    this.inDoctype = false;
-    this.internalEntities = new Set();
-    this.externalEntities = new Set();
   }
 
   /** An element with no brackets ended before the reader could tell. */
   located() {
-    return this.bareEnd ?? this.pos;
+    return this.bareEnd ?? this.offset();
   }
 
   document() {
@@ -876,8 +1520,8 @@ class XonReader extends Reader {
     const c = this.peek();
     const shown = this.text[this.pos];
     const parent = this.open[this.open.length - 1];
-    if (this.nextElement || shown === '!' || shown === '&' || this.atComment()
-      || this.atInstruction() || this.atName()) {
+    if (this.nextElement || shown === '&' || this.atComment() || this.at('<?')
+      || this.at('<!DOCTYPE') || this.atName()) {
       if (parent) this.evidence?.child(parent.indent, this.space, parent.startsLine);
       this.node(shown);
       return true;
@@ -886,8 +1530,10 @@ class XonReader extends Reader {
       throw this.error('XON has no curly braces. An element is its name, its attributes, and then'
         + ' its children in [ ]');
     }
-    if (shown === '#') throw this.hashError();
+    if (shown === '#') throw this.error("a comment is written /* text */ in XON, not with a '#'");
     if (shown === '?') throw this.oldInstruction();
+    if (shown === '!') throw this.oldMarkup();
+    if (this.at('<!--')) throw this.error(XML_COMMENT);
     if (shown === '=') {
       throw this.error("expected a node but found '='. Attributes go right after their element's"
         + ' name');
@@ -926,15 +1572,10 @@ class XonReader extends Reader {
     if (this.nextElement) return this.element();
     switch (shown) {
       case '/': return this.comment();
-      case '<': return this.instruction();
-      case '!': return this.prolog();
-      case '&': return this.entity();
+      case '<': return this.at('<?') ? this.instruction() : this.doctype();
+      case '&': return this.entityReference();
       default: return this.element();
     }
-  }
-
-  hashError() {
-    return this.error("a comment is written /* text */ in XON, not with a '#'");
   }
 
   /** Whether a comment opens here. No name or other node has a slash. */
@@ -1055,15 +1696,6 @@ class XonReader extends Reader {
     return space;
   }
 
-  /** Whether an instruction opens here. Nothing else has this character. */
-  atInstruction() {
-    return this.text.startsWith('<?', this.pos);
-  }
-
-  atInstructionEnd() {
-    return this.text.startsWith('?>', this.pos);
-  }
-
   instruction() {
     const start = this.pos;
     this.pos += 2;
@@ -1072,7 +1704,7 @@ class XonReader extends Reader {
       this.documentProperties();
       return;
     }
-    if (this.whitespace() === '' && !this.atInstructionEnd()) {
+    if (this.whitespace() === '' && !this.at('?>')) {
       throw this.error(`expected whitespace or '?>' after '${target}' but found ${this.show()}`);
     }
     const end = this.text.indexOf('?>', this.pos);
@@ -1086,181 +1718,83 @@ class XonReader extends Reader {
     this.send('processingInstruction', target, data);
   }
 
-  /** The mistake of writing an instruction as before version 0.5, with only a question mark. */
-  oldInstruction() {
-    const start = this.pos;
-    this.pos++;
-    const xml = this.atName() && this.ncName('') === 'xml';
-    this.pos = start;
-    return this.error(xml ? OLD_XML + '?xml'
-      : 'an instruction is written <?target data?> in XON, not ?target "data"');
+  /** The mistake of writing the prolog as before version 0.5, with only an exclamation mark. */
+  oldMarkup() {
+    const keyword = this.wordAfterMark();
+    return this.error(keyword === 'document' ? OLD_XML + '!document'
+      : keyword === 'doctype' ? 'a DOCTYPE is written <!DOCTYPE ...> in XON, as in XML, not !doctype'
+        : "expected an element but found '!'");
   }
 
-  entity() {
-    const parameter = this.peek() === PERCENT;
-    this.pos++;
-    if (this.inDoctype && !parameter && this.peek() === PERCENT) {
-      throw this.error('a reference to a parameter entity is written %name in XON, not &%name');
+  /** Reads a reference to an entity in another file. */
+  entityReference() {
+    const character = characterReference(this.text, this.pos, this.xml11);
+    if (character !== null) {
+      throw this.error(`${character.written} stands for a character, which goes in a string in XON:`
+        + ` ${quoted(character.value, true)}`);
     }
-    const name = (parameter ? '%' : '') + this.ncName('an entity name');
-    if (this.inDoctype) {
-      if (!parameter) {
-        throw this.error(
-          'a reference among the declarations is to a parameter entity, like %name');
-      }
-      this.undeclaredEntitiesAllowed = !this.standalone;
-    } else if (this.open.length === 0) {
+    this.pos++;
+    const name = this.ncName('an entity name');
+    if (this.open.length === 0) {
       throw this.error('an entity reference is only allowed inside an element');
-    } else if (this.internalEntities.has(name)) {
+    }
+    if (!this.take(';')) {
+      throw this.error(`a reference to an entity is written &${name}; in XON, with the ';'`);
+    }
+    const entity = this.generalEntities.get(name);
+    if (entity?.value !== undefined) {
       throw this.error(`the entity '${name}' has text of its own, and this format never expands`
         + ' entities. Write the text instead');
-    } else if (!this.externalEntities.has(name) && !this.undeclaredEntitiesAllowed) {
-      throw this.error(`the entity '${name}' is not declared`);
+    }
+    if (entity ? entity.unparsed : !this.undeclaredEntitiesAllowed) {
+      throw this.error(entity ? `the entity '${name}' isn't text, so nothing can refer to it here`
+        : `the entity '${name}' is not declared`);
     }
     this.send('skippedEntity', name);
   }
 
-  prolog() {
-    if (this.evidence) this.doctypeIndent = this.indentAt(this.pos);
-    this.pos++;
-    const keyword = this.ncName("'doctype'");
-    if (keyword !== 'doctype') {
-      throw this.error(keyword === 'document'
-        ? OLD_XML + '!document'
-        : `expected '!doctype' but found '!${keyword}'`);
-    }
+  doctype() {
     if (this.seenDoctype || this.seenRoot) {
       throw this.error(this.seenRoot
-        ? 'the doctype goes before the root element' : 'a second doctype');
+        ? 'the DOCTYPE goes before the root element' : 'a second DOCTYPE');
     }
     this.seenDoctype = true;
-    this.inside();
-    const name = this.qName("the doctype's root element name");
-    const [publicId, systemId] = this.options('a doctype', 'public', 'system');
-    this.reject(externalIdProblem(publicId, systemId, false, this.xml11));
-    this.undeclaredEntitiesAllowed = systemId !== null && !this.standalone;
-    const block = this.opensBlock();
-    this.send('startDTD', name, publicId, systemId);
-    if (block) {
-      this.inDoctype = true;
-      this.declarations();
-      this.inDoctype = false;
-    }
-    this.send('endDTD');
+    const indent = this.indentAt(this.pos);
+    this.doctypeIndent = this.lineStart + indent.length === this.pos ? indent : '';
+    super.doctype();
+    this.lineStart = Math.max(this.lineStart, ...['\n', '\r'].map(
+      (c) => this.text.lastIndexOf(c, this.pos - 1) + 1));
+  }
+
+  attributeList(start, space) {
+    if (!this.evidence || this.inputs.length > 0) return;
+    const lineStart = Math.max(...['\n', '\r'].map((c) => this.text.lastIndexOf(c, start - 1) + 1));
+    this.evidence.list(this.indentAt(start, lineStart), space);
+  }
+
+  betweenDeclarations() {
+    const start = this.pos;
+    super.betweenDeclarations();
+    if (this.inputs.length > 0) return; // An entity's text has no place in the layout.
+    const space = this.text.slice(start, this.pos);
+    if (this.layout) this.send('ignorableWhitespace', space);
+    if (this.peek() !== CLOSE) this.evidence?.child(this.doctypeIndent, space, false);
   }
 
   /** Reads what follows <?xml, which is attributes as in an element. */
   documentProperties() {
-    if (!this.first || this.inDoctype) {
-      throw this.error('<?xml goes before everything else, and only once');
-    }
+    if (!this.first || this.inSubset) throw this.error(MISPLACED_XML);
     const properties = this.options('<?xml', 'version', 'encoding', 'standalone');
     this.reject(documentProblem(...properties));
     this.xml11 = properties[0] === '1.1';
     this.standalone = properties[2] === 'yes';
-    if (this.nextElement || !this.atInstructionEnd()) {
+    if (this.nextElement || !this.at('?>')) {
       throw this.error("expected '?>' after the attributes of <?xml but found "
         + (this.nextElement ? `'${this.nextElement.qName}'` : this.show()));
     }
     this.pos += 2;
     this.spaceSkipped = false;
     if (properties.some((p) => p !== null)) this.send('declaration', ...properties);
-  }
-
-  declarations() {
-    while (true) {
-      this.gap();
-      if (this.peek() !== CLOSE) this.evidence?.child(this.doctypeIndent, this.space, false);
-      if (this.nextElement) {
-        throw this.error('a doctype holds declarations, comments, processing instructions and'
-          + ` parameter entity references, not '${this.nextElement.qName}'`);
-      }
-      if (this.atComment()) {
-        this.comment();
-        continue;
-      }
-      if (this.atInstruction()) {
-        this.instruction();
-        continue;
-      }
-      switch (this.text[this.pos]) {
-        case '#': throw this.hashError();
-        case '?': throw this.oldInstruction();
-        case '%':
-        case '&': this.entity(); break;
-        case '!': this.declaration(); break;
-        case ']': this.pos++; return;
-        default:
-          throw this.error(`expected a declaration or ']' in the doctype but found ${this.show()}`);
-      }
-    }
-  }
-
-  declaration() {
-    this.pos++;
-    const keyword = this.ncName('a declaration');
-    this.inside();
-    if (keyword === 'element') {
-      const name = this.qName('an element name');
-      this.inside();
-      const written = this.value();
-      const model = DtdSyntax.compact(written);
-      this.reject(DtdSyntax.modelProblem(model) ?? DtdSyntax.spacingProblem(written));
-      this.send('elementDecl', name, model);
-    } else if (keyword === 'attribute') {
-      const element = this.qName('an element name');
-      this.inside();
-      const name = this.qName('an attribute name');
-      const [written, use, given] =
-        this.options('an attribute declaration', 'type', 'use', 'default');
-      const type = DtdSyntax.compact(written ?? 'CDATA');
-      this.reject(DtdSyntax.attributeProblem(type, use, given)
-        ?? DtdSyntax.spacingProblem(written ?? ''));
-      const value = given === null ? null : DtdSyntax.normalize(type, given);
-      this.declareAttribute(element, name, type, value);
-      this.send('attributeDecl', element, name, type, use, value);
-    } else if (keyword === 'entity') {
-      this.entityDeclaration();
-    } else if (keyword === 'notation') {
-      const name = this.ncName('a notation name');
-      const [publicId, systemId] = this.options('a notation', 'public', 'system');
-      this.reject(externalIdProblem(publicId, systemId, true, this.xml11));
-      this.send('notationDecl', name, publicId, systemId);
-    } else {
-      throw this.error('a declaration is !element, !attribute, !entity or !notation,'
-        + ` not '!${keyword}'`);
-    }
-  }
-
-  entityDeclaration() {
-    const name = this.entityName();
-    this.inside();
-    if (this.peek() === QUOTE) {
-      const value = this.value();
-      if (!this.externalEntities.has(name)) this.internalEntities.add(name);
-      this.send('internalEntityDecl', name, value);
-      return;
-    }
-    const [publicId, systemId, notation] =
-      this.options('an entity', 'public', 'system', 'notation');
-    if (systemId === null) {
-      throw this.error(`the entity '${name}' needs its text or a system identifier`);
-    }
-    this.reject(externalIdProblem(publicId, systemId, false, this.xml11));
-    if (notation === null) {
-      if (!this.internalEntities.has(name)) this.externalEntities.add(name);
-      this.send('externalEntityDecl', name, publicId, systemId);
-    } else if (name.startsWith('%') || !isNcName(notation)) {
-      throw this.error(`'${notation}' can't be the notation of '${name}'`);
-    } else {
-      this.send('unparsedEntityDecl', name, publicId, systemId, notation);
-    }
-  }
-
-  entityName() {
-    if (this.peek() !== PERCENT) return this.ncName('an entity name');
-    this.pos++;
-    return '%' + this.ncName('an entity name');
   }
 
   /** Reads attributes that can only have these names, and gives their values in this order. */
@@ -1462,13 +1996,6 @@ export function readXon(text, handler, { layout = true } = {}) {
 
 // ------------------------------------------------------------------------------- Reading XML
 
-/** Entities can be made to grow without end, so there is one. */
-const MOST_EXPANDED = 10_000_000;
-
-/** What XML 1.1 allows only as a reference. */
-const isRestricted = (c) => (c < 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0d)
-  || (c >= 0x7f && c <= 0x9f && c !== 0x85);
-
 /**
  * A parser for XML 1.0 and 1.1 with namespaces. It doesn't validate, and never loads anything: an
  * external entity is reported as skipped and an external DTD by its identifiers.
@@ -1476,88 +2003,10 @@ const isRestricted = (c) => (c < 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0d)
  * It exists because Node has no XML parser, and the browser's gives a DOM, which has already lost
  * the declarations, the XML declaration and unexpanded entities.
  */
-class XmlReader extends Reader {
+class XmlReader extends DoctypeReader {
   constructor(text, handler, encoding) {
     super(text, handler);
-    this.whole = text;
     this.encoding = encoding;
-    this.inputs = []; // the texts around the entity being read, innermost last
-    this.entity = null;
-    this.depth = 0; // how many elements were open where this entity began
-    this.generalEntities = new Map();
-    this.parameterEntities = new Map();
-    this.skippedParameterEntity = false;
-    this.inDefault = false;
-    this.expanded = 0;
-    this.report = {
-      cdataSections: 0, characterReferences: 0, expandedEntities: new Set(),
-      lostReferences: [],
-    };
-  }
-
-  /** Inside an entity, that is the reference in the document that led there. */
-  offset() {
-    return this.inputs.length > 0 ? this.inputs[0].from : this.pos;
-  }
-
-  source() {
-    return this.whole;
-  }
-
-  at(s) {
-    return this.text.startsWith(s, this.pos);
-  }
-
-  take(s) {
-    if (!this.at(s)) return false;
-    this.pos += s.length;
-    return true;
-  }
-
-  expect(s, where) {
-    if (!this.take(s)) throw this.error(`expected '${s}' ${where} but found ${this.show()}`);
-  }
-
-  space() {
-    const start = this.pos;
-    while (isSpace(this.peek())) this.pos++;
-    return this.pos > start;
-  }
-
-  needSpace(where) {
-    if (!this.space()) throw this.error(`expected whitespace ${where} but found ${this.show()}`);
-  }
-
-  /** Reads up to a delimiter, checking the characters. */
-  until(end, what) {
-    const start = this.pos;
-    const i = this.text.indexOf(end, start);
-    if (i < 0) throw this.error(`the ${what} never closes`);
-    const content = this.text.slice(start, i);
-    this.check(content, start);
-    this.pos = i + end.length;
-    return content;
-  }
-
-  /** Refuses a character that XML can't have as it is. */
-  check(text, offset) {
-    const illegal = ILLEGAL_10.exec(text);
-    let i = illegal ? illegal.index : -1;
-    if (this.xml11) {
-      i = -1;
-      for (let j = 0; j < text.length && i < 0; j++) {
-        const c = text.codePointAt(j);
-        if (!isChar(c, true) || (isRestricted(c) && this.inputs.length === 0)) i = j;
-        if (c > 0xffff) j++;
-      }
-    }
-    if (i >= 0) this.badCharacter(text.codePointAt(i), offset + i);
-  }
-
-  badCharacter(c, offset) {
-    if (this.inputs.length === 0) this.pos = offset;
-    throw this.error(`the character ${hex(c)} ` + (isChar(c, this.xml11)
-      ? 'has to be a reference' : `can't appear in XML ${this.xml11 ? '1.1' : '1.0'}`));
   }
 
   document() {
@@ -1572,13 +2021,12 @@ class XmlReader extends Reader {
 
     let seenDoctype = false;
     while (true) {
-      this.space();
-      if (this.take('<!--')) this.comment();
-      else if (this.take('<?')) this.instruction();
+      this.skipSpace();
+      if (this.at('<!--')) this.xmlComment();
+      else if (this.at('<?')) this.xmlInstruction();
       else if (this.at('<!DOCTYPE')) {
         if (seenDoctype) throw this.error('a second DOCTYPE');
         seenDoctype = true;
-        this.pos += 9;
         this.doctype();
       } else break;
     }
@@ -1590,10 +2038,10 @@ class XmlReader extends Reader {
     this.tag();
     while (this.open.length > 0) this.content();
     while (true) {
-      this.space();
+      this.skipSpace();
       if (this.peek() === END) break;
-      if (this.take('<!--')) this.comment();
-      else if (this.take('<?')) this.instruction();
+      if (this.at('<!--')) this.xmlComment();
+      else if (this.at('<?')) this.xmlInstruction();
       else if (this.at('<!DOCTYPE')) throw this.error('the DOCTYPE goes before the root element');
       else if (this.at('<')) throw this.error('a document has only one root element');
       else throw this.error('text is only allowed inside an element');
@@ -1609,19 +2057,19 @@ class XmlReader extends Reader {
       const read = {};
       for (const name of ['version', 'encoding', 'standalone']) {
         const start = this.pos;
-        const separated = this.space();
+        const separated = this.skipSpace();
         if (!this.at(name)) {
           this.pos = start;
           continue;
         }
         if (!separated) throw this.error('expected whitespace in the XML declaration');
         this.pos += name.length;
-        this.space();
+        this.skipSpace();
         this.expect('=', `after ${name}`);
-        this.space();
+        this.skipSpace();
         read[name] = this.literal(`the ${name}`);
       }
-      this.space();
+      this.skipSpace();
       if (!('version' in read)) throw this.error('the XML declaration starts with a version');
       this.expect('?>', 'at the end of the XML declaration');
       properties = [read.version, read.encoding ?? this.encoding, read.standalone ?? null];
@@ -1630,40 +2078,6 @@ class XmlReader extends Reader {
     this.xml11 = properties[0] === '1.1';
     this.standalone = properties[2] === 'yes';
     if (properties.some((p) => p !== null)) this.send('declaration', ...properties);
-  }
-
-  /** Text in either kind of quotes, as it is. */
-  literal(what) {
-    const quote = this.text[this.pos];
-    if (quote !== '"' && quote !== "'") {
-      throw this.error(`expected ${what} in quotes but found ${this.show()}`);
-    }
-    this.pos++;
-    return this.until(quote, `text of ${what}`);
-  }
-
-  comment() {
-    const start = this.pos;
-    const text = this.until('--', 'comment');
-    if (!this.take('>')) {
-      throw this.error('a comment can\'t contain "--" or end with "-"', this.inputs.length
-        ? undefined : start + text.length);
-    }
-    this.send('comment', text);
-  }
-
-  instruction() {
-    const target = this.ncName('a processing instruction target');
-    if (target.toLowerCase() === 'xml') {
-      throw this.error(target === 'xml'
-        ? 'the XML declaration goes at the very start' : `the target '${target}' is reserved`);
-    }
-    let data = '';
-    if (!this.take('?>')) {
-      this.needSpace('after a processing instruction target');
-      data = this.until('?>', 'processing instruction');
-    }
-    this.send('processingInstruction', target, data);
   }
 
   // Inside the root element
@@ -1691,16 +2105,18 @@ class XmlReader extends Reader {
       this.endOfInput();
       return;
     }
-    this.pos++;
-    if (c === 0x26) this.reference();
-    else if (this.take('/')) this.endTag();
-    else if (this.take('!--')) this.comment();
-    else if (this.take('?')) this.instruction();
-    else if (this.take('![CDATA[')) {
+    if (this.take('&')) this.reference();
+    else if (this.take('</')) this.endTag();
+    else if (this.at('<!--')) this.xmlComment();
+    else if (this.at('<?')) this.xmlInstruction();
+    else if (this.take('<![CDATA[')) {
       this.report.cdataSections++;
       const text = this.until(']]>', 'CDATA section');
       if (text !== '') this.send('characters', text);
-    } else this.tag();
+    } else {
+      this.pos++;
+      this.tag();
+    }
   }
 
   endOfInput() {
@@ -1711,46 +2127,20 @@ class XmlReader extends Reader {
     this.leave();
   }
 
-  enter(name, text) {
-    if (this.entity === name || this.inputs.some((i) => i.entity === name)) {
-      throw this.error(`the entity '${name}' contains itself`);
-    }
-    this.grow(text);
-    this.inputs.push({
-      text: this.text, pos: this.pos, entity: this.entity, depth: this.depth, from: this.pos,
-    });
-    this.text = text;
-    this.pos = 0;
-    this.entity = name;
-    this.depth = this.open.length;
-  }
-
-  leave() {
-    const { text, pos, entity, depth } = this.inputs.pop();
-    Object.assign(this, { text, pos, entity, depth });
-  }
-
-  grow(text) {
-    this.expanded += text.length + 1;
-    if (this.expanded > MOST_EXPANDED) {
-      throw this.error('the entities expand to more text than this reader takes');
-    }
-  }
-
   tag() {
     const start = this.offset() - 1;
     const qName = this.qName('an element name');
     const attributes = [];
     const names = new Set();
     while (true) {
-      const separated = this.space();
+      const separated = this.skipSpace();
       const c = this.text.codePointAt(this.pos);
       if (c === undefined || !isNameStart(c)) break;
       if (!separated) throw this.error('attributes need whitespace between them');
       const name = this.qName('an attribute name');
-      this.space();
+      this.skipSpace();
       this.expect('=', `after the attribute '${name}'`);
-      this.space();
+      this.skipSpace();
       if (names.has(name)) throw this.error(`the attribute '${name}' appears twice`);
       names.add(name);
       attributes.push({ name, value: this.attributeValue(name) });
@@ -1774,31 +2164,9 @@ class XmlReader extends Reader {
       throw this.error(`</${name}> closes <${qName}>, which opened on line `
         + this.whereAt(startOffset).line);
     }
-    this.space();
+    this.skipSpace();
     this.expect('>', `in </${name}`);
     this.endElement();
-  }
-
-  /** Reads what follows an ampersand up to the semicolon, and gives the character or the name. */
-  referenceName() {
-    if (this.take('#')) {
-      const start = this.pos - 2;
-      const digits = this.take('x') ? /[0-9a-fA-F]+/y : /[0-9]+/y;
-      digits.lastIndex = this.pos;
-      const found = digits.exec(this.text);
-      if (!found) throw this.error(`expected a character's number but found ${this.show()}`);
-      this.pos += found[0].length;
-      this.expect(';', 'after a character reference');
-      const c = parseInt(found[0], this.text[start + 2] === 'x' ? 16 : 10);
-      if (!isChar(c, this.xml11)) {
-        throw this.error(`the character ${hex(c)} can't appear in XML ${this.xml11 ? '1.1' : '1.0'}`);
-      }
-      this.report.characterReferences++;
-      return { character: String.fromCodePoint(c) };
-    }
-    const name = this.ncName("an entity name after '&'");
-    this.expect(';', `after '&${name}'`);
-    return Object.hasOwn(PREDEFINED, name) ? { character: PREDEFINED[name] } : { name };
   }
 
   reference() {
@@ -1818,282 +2186,6 @@ class XmlReader extends Reader {
       this.report.expandedEntities.add(name);
       this.enter(name, entity.value);
     }
-  }
-
-  attributeValue(name) {
-    const quote = this.text[this.pos];
-    if (quote !== '"' && quote !== "'") {
-      throw this.error(`expected the value of '${name}' in quotes but found ${this.show()}`);
-    }
-    this.pos++;
-    const value = this.normalizedValue(quote);
-    this.pos++;
-    return value;
-  }
-
-  /** Reads up to a quote, or to the end of an entity's text, and expands what it refers to. */
-  normalizedValue(quote) {
-    let value = '';
-    let from = this.pos;
-    const flush = () => {
-      const found = this.text.slice(from, this.pos);
-      this.check(found, from);
-      value += found.replace(/[\t\n\r]/g, ' ');
-    };
-    while (true) {
-      const c = this.text[this.pos];
-      if (c === quote || c === undefined) {
-        if (c === undefined && quote !== undefined) {
-          throw this.error("the attribute's value never closes");
-        }
-        flush();
-        return value;
-      }
-      if (c === '<') throw this.error("'<' can't appear in an attribute. Write &lt;");
-      if (c !== '&') {
-        this.pos++;
-        continue;
-      }
-      flush();
-      this.pos++;
-      const { character, name } = this.referenceName();
-      value += character ?? this.entityInValue(name);
-      from = this.pos;
-    }
-  }
-
-  entityInValue(name) {
-    const entity = this.generalEntities.get(name);
-    if (entity && entity.value === undefined) {
-      throw this.error(`the entity '${name}' is in another file, so an attribute can't use it`);
-    }
-    if (!entity) {
-      if (!this.undeclaredEntitiesAllowed) {
-        throw this.error(`the entity '${name}' is not declared`);
-      }
-      // XML wants it declared before the default that uses it. An external DTD comes after all of
-      // this, so only an unread parameter entity can have declared it by now.
-      if (this.inDefault && !this.skippedParameterEntity) {
-        throw this.error(`the entity '${name}' has to be declared before a default that uses it`);
-      }
-      this.report.lostReferences.push({ name, line: this.locator.line });
-      return '';
-    }
-    this.report.expandedEntities.add(name);
-    this.enter(name, entity.value);
-    const value = this.normalizedValue(undefined);
-    this.leave();
-    return value;
-  }
-
-  // Inside the DOCTYPE
-
-  doctype() {
-    this.needSpace('after <!DOCTYPE');
-    const name = this.qName("the DOCTYPE's root element name");
-    const separated = this.space();
-    const [publicId, systemId] = separated ? this.externalId(false) : [null, null];
-    this.space();
-    this.undeclaredEntitiesAllowed = systemId !== null && !this.standalone;
-    this.send('startDTD', name, publicId, systemId);
-    if (this.take('[')) {
-      while (!this.subsetEnd()) this.markup();
-      this.space();
-    }
-    this.expect('>', 'at the end of the DOCTYPE');
-    this.send('endDTD');
-  }
-
-  subsetEnd() {
-    this.space();
-    while (this.inputs.length > 0 && this.peek() === END) {
-      this.leave();
-      this.space();
-    }
-    return this.inputs.length === 0 && this.take(']');
-  }
-
-  markup() {
-    if (this.take('<!--')) this.comment();
-    else if (this.take('<?')) this.instruction();
-    else if (this.take('%')) this.parameterReference();
-    else if (this.take('<!ELEMENT')) this.elementDeclaration();
-    else if (this.take('<!ATTLIST')) this.attributeDeclarations();
-    else if (this.take('<!ENTITY')) this.entityDeclaration();
-    else if (this.take('<!NOTATION')) this.notationDeclaration();
-    else if (this.at('<![')) throw this.error('<![ is only allowed in an external DTD');
-    else if (this.peek() === END) throw this.error('the DOCTYPE never closes');
-    else throw this.error(`expected a declaration or ']' in the DOCTYPE but found ${this.show()}`);
-  }
-
-  parameterReference() {
-    const name = '%' + this.ncName("an entity name after '%'");
-    this.expect(';', `after '${name}'`);
-    const entity = this.parameterEntities.get(name);
-    if (entity?.value === undefined) {
-      this.undeclaredEntitiesAllowed = !this.standalone;
-      this.skippedParameterEntity = true;
-      this.send('skippedEntity', name);
-    } else {
-      this.report.expandedEntities.add(name);
-      this.enter(name, entity.value);
-    }
-  }
-
-  elementDeclaration() {
-    this.needSpace('after <!ELEMENT');
-    const name = this.qName('an element name');
-    this.needSpace(`after '${name}'`);
-    const end = this.text.indexOf('>', this.pos);
-    if (end < 0) throw this.error('the declaration never closes');
-    const model = this.text.slice(this.pos, end).replace(/[ \t\n]+$/, '');
-    this.reject(DtdSyntax.modelProblem(model));
-    this.pos = end + 1;
-    this.send('elementDecl', name, DtdSyntax.compact(model));
-  }
-
-  attributeDeclarations() {
-    this.needSpace('after <!ATTLIST');
-    const element = this.qName('an element name');
-    while (true) {
-      const separated = this.space();
-      if (this.take('>')) return;
-      if (!separated) throw this.error(`expected whitespace or '>' but found ${this.show()}`);
-      const name = this.qName('an attribute name');
-      this.needSpace(`after '${name}'`);
-      const found = /[A-Z]+/y;
-      found.lastIndex = this.pos;
-      let type = found.exec(this.text)?.[0] ?? '';
-      this.pos += type.length;
-      if (type === 'NOTATION') this.needSpace('after NOTATION');
-      if (type === 'NOTATION' || type === '') {
-        const end = this.text.indexOf(')', this.pos);
-        if (this.peek() !== 0x28 || end < 0) {
-          throw this.error(`expected the type of '${name}' but found ${this.show()}`);
-        }
-        type += (type && ' ') + this.text.slice(this.pos, end + 1);
-        this.reject(DtdSyntax.attributeProblem(type, '#IMPLIED', null));
-        type = DtdSyntax.compact(type);
-        this.pos = end + 1;
-      }
-      this.needSpace(`after the type of '${name}'`);
-      let use = ['#REQUIRED', '#IMPLIED', '#FIXED'].find((u) => this.take(u)) ?? null;
-      if (use === '#FIXED') this.needSpace('after #FIXED');
-      this.inDefault = true;
-      const value = use === '#REQUIRED' || use === '#IMPLIED'
-        ? null : DtdSyntax.normalize(type, this.attributeValue(name));
-      this.inDefault = false;
-      this.reject(DtdSyntax.attributeProblem(type, use, value));
-      if (this.declareAttribute(element, name, type, value)) {
-        this.send('attributeDecl', element, name, type, use, value);
-      }
-    }
-  }
-
-  entityDeclaration() {
-    this.needSpace('after <!ENTITY');
-    const parameter = this.take('%');
-    if (parameter) this.needSpace("after '%'");
-    const name = (parameter ? '%' : '') + this.ncName('an entity name');
-    const entities = parameter ? this.parameterEntities : this.generalEntities;
-    this.needSpace(`after '${name}'`);
-    const declare = (entity) => {
-      this.space();
-      this.expect('>', `at the end of the entity '${name}'`);
-      const isNew = !entities.has(name);
-      if (isNew) entities.set(name, entity);
-      // Only the first declaration counts. Apache Xerces leaves out some of the others, and the
-      // Java version with it, so this does too.
-      return isNew || parameter || entity.unparsed;
-    };
-    if (this.peek() === QUOTE || this.peek() === 0x27) {
-      const value = this.entityValue(name);
-      if (declare({ value })) this.send('internalEntityDecl', name, value);
-      return;
-    }
-    const [publicId, systemId] = this.externalId(false);
-    if (systemId === null) {
-      throw this.error(`expected the text of '${name}' or its identifiers but found ${this.show()}`);
-    }
-    const separated = this.space();
-    if (!parameter && this.at('NDATA')) {
-      if (!separated) throw this.error('expected whitespace before NDATA');
-      this.pos += 5;
-      this.needSpace('after NDATA');
-      const notation = this.ncName('a notation name');
-      if (declare({ unparsed: true })) {
-        this.send('unparsedEntityDecl', name, publicId, systemId, notation);
-      }
-    } else if (declare({})) {
-      this.send('externalEntityDecl', name, publicId, systemId);
-    }
-  }
-
-  /** An entity's text, in which only references to characters are replaced yet. */
-  entityValue(name) {
-    const quote = this.text[this.pos++];
-    let value = '';
-    let from = this.pos;
-    const flush = () => {
-      const found = this.text.slice(from, this.pos);
-      this.check(found, from);
-      value += found;
-    };
-    while (true) {
-      const c = this.text[this.pos];
-      if (c === undefined) throw this.error(`the text of the entity '${name}' never closes`);
-      if (c === quote) {
-        flush();
-        this.pos++;
-        return value;
-      }
-      if (c === '%') {
-        throw this.error("'%' can't appear in an entity's text here. Write &#37;");
-      }
-      if (c === '&') {
-        if (this.text[this.pos + 1] === '#') {
-          flush();
-          this.pos++;
-          value += this.referenceName().character;
-          from = this.pos;
-        } else {
-          this.pos++;
-          this.referenceName(); // It stays, but it has to look like one.
-        }
-      } else {
-        this.pos++;
-      }
-    }
-  }
-
-  notationDeclaration() {
-    this.needSpace('after <!NOTATION');
-    const name = this.ncName('a notation name');
-    this.needSpace(`after '${name}'`);
-    const [publicId, systemId] = this.externalId(true);
-    this.reject(externalIdProblem(publicId, systemId, true, this.xml11));
-    this.space();
-    this.expect('>', `at the end of the notation '${name}'`);
-    this.send('notationDecl', name, publicId, systemId);
-  }
-
-  /** Reads PUBLIC "…" "…" or SYSTEM "…", if one is here. A notation can have PUBLIC "…" alone. */
-  externalId(notation) {
-    let publicId = null;
-    if (this.take('PUBLIC')) {
-      this.needSpace('after PUBLIC');
-      publicId = this.literal('the public identifier').replace(/[ \n\r]+/g, ' ').replace(/^ | $/g, '');
-      const separated = this.space();
-      if (notation && this.peek() !== QUOTE && this.peek() !== 0x27) return [publicId, null];
-      if (!separated) throw this.error('expected whitespace after the public identifier');
-    } else if (this.take('SYSTEM')) {
-      this.needSpace('after SYSTEM');
-    } else {
-      return [null, null];
-    }
-    const systemId = this.literal('the system identifier');
-    this.reject(externalIdProblem(publicId, systemId, notation, this.xml11));
-    return [publicId, systemId];
   }
 }
 
@@ -2258,11 +2350,15 @@ class Serializer {
     this.mappings = new Map();
     this.text = '';
     this.externalEntities = new Set();
+    this.internalEntities = new Set();
+    this.insideEntities = 0; // how many parameter entities the declarations now come from
     this.defaults = new Set();
     this.undeclaredEntitiesAllowed = false;
     this.standalone = false;
     this.xml11 = false;
     this.locator = null;
+    /** Whether XML can only hold the character as a reference. */
+    this.refers = (c) => needsReference(c, this.xml11);
   }
 
   toString() {
@@ -2413,14 +2509,14 @@ class Serializer {
   comment(text) {
     this.flushText(false);
     this.reject(commentProblem(this.legal(text), this.xml11));
-    this.writeComment(text);
+    this.write('writeComment', text);
   }
 
   processingInstruction(target, data) {
     this.flushText(false);
     const present = this.legal(data ?? '');
     this.reject(instructionProblem(target, present, this.xml11));
-    this.writeInstruction(target, present);
+    this.write('writeInstruction', target, present);
   }
 
   skippedEntity(name) {
@@ -2430,7 +2526,7 @@ class Serializer {
       throw this.error(`the reference &${name}; has no declaration in the output`);
     }
     this.flushText(false);
-    this.writeEntity(name);
+    this.write('writeEntity', name);
   }
 
   startDTD(name, publicId, systemId) {
@@ -2443,10 +2539,26 @@ class Serializer {
     this.writeDoctypeEnd();
   }
 
+  /** A parameter entity is written as the reference that it was, and not what it stands for. */
+  startEntity(name) {
+    if (!name.startsWith('%') || !this.internalEntities.has(name)) return;
+    this.write('writeEntity', name);
+    this.insideEntities++;
+  }
+
+  endEntity(name) {
+    if (name.startsWith('%') && this.insideEntities > 0) this.insideEntities--;
+  }
+
+  /** Writes something that a parameter entity may have brought. */
+  write(method, ...details) {
+    if (this.insideEntities === 0) this[method](...details);
+  }
+
   elementDecl(name, model) {
     const compact = DtdSyntax.compact(model);
     this.reject(DtdSyntax.modelProblem(compact));
-    this.writeElementDeclaration(this.checked(name), compact);
+    this.write('writeElementDeclaration', this.checked(name), compact);
   }
 
   attributeDecl(element, name, type, use, value) {
@@ -2456,27 +2568,29 @@ class Serializer {
       this.legal(value);
       this.defaults.add(`${element} ${name}`);
     }
-    this.writeAttributeDeclaration(this.checked(element), this.checked(name), compact, use, value);
+    this.write('writeAttributeDeclaration', this.checked(element), this.checked(name), compact, use,
+      value);
   }
 
   internalEntityDecl(name, value) {
-    this.writeEntityDeclaration(name, this.legal(value), null, null, null);
+    this.internalEntities.add(name);
+    this.write('writeEntityDeclaration', name, this.legal(value), null, null, null);
   }
 
   externalEntityDecl(name, publicId, systemId) {
     this.reject(externalIdProblem(publicId, systemId, false, this.xml11));
     this.externalEntities.add(name);
-    this.writeEntityDeclaration(name, null, publicId, systemId, null);
+    this.write('writeEntityDeclaration', name, null, publicId, systemId, null);
   }
 
   notationDecl(name, publicId, systemId) {
     this.reject(externalIdProblem(publicId, systemId, true, this.xml11));
-    this.writeNotation(name, publicId, systemId);
+    this.write('writeNotation', name, publicId, systemId);
   }
 
   unparsedEntityDecl(name, publicId, systemId, notation) {
     this.reject(externalIdProblem(publicId, systemId, false, this.xml11));
-    this.writeEntityDeclaration(name, null, publicId, systemId, notation);
+    this.write('writeEntityDeclaration', name, null, publicId, systemId, notation);
   }
 
   flushText(lastChild) {
@@ -2495,10 +2609,77 @@ class Serializer {
   }
 }
 
+// ------------------------------------------------------------------------- Writing a DOCTYPE
+
+// Both formats write declarations alike. In these, refers(c) says whether a character has to be
+// written as a reference.
+
+const elementMarkup = (name, model) => `<!ELEMENT ${name} ${model}>`;
+
+const attributeMarkup = (name, type, use, value, refers) => `${name} ${type}`
+  + (use === null ? '' : ` ${use}`) + (value === null ? '' : ` ${defaultMarkup(value, refers)}`);
+
+const entityMarkup = (name, value, publicId, systemId, notation, refers) => '<!ENTITY '
+  + (name.startsWith('%') ? `% ${name.slice(1)}` : name)
+  + (value === null ? externalIdMarkup(publicId, systemId) : ` ${entityTextMarkup(value, refers)}`)
+  + (notation === null ? '>' : ` NDATA ${notation}>`);
+
+const notationMarkup = (name, publicId, systemId) =>
+  `<!NOTATION ${name}${externalIdMarkup(publicId, systemId)}>`;
+
+export function externalIdMarkup(publicId, systemId) {
+  const start = publicId !== null ? ` PUBLIC "${publicId}"` : systemId !== null ? ' SYSTEM' : '';
+  if (systemId === null) return start;
+  const quote = systemId.includes('"') ? "'" : '"';
+  return `${start} ${quote}${systemId}${quote}`;
+}
+
+/** The declaration that an event tells of, which is its name and its details. */
+export function declarationMarkup([event, name, ...details], xml11 = false) {
+  const refers = (c) => needsReference(c, xml11);
+  switch (event) {
+    case 'elementDecl': return elementMarkup(name, ...details);
+    case 'attributeDecl': return `<!ATTLIST ${name} ${attributeMarkup(...details, refers)}>`;
+    case 'internalEntityDecl': return entityMarkup(name, details[0], null, null, null, refers);
+    case 'externalEntityDecl': return entityMarkup(name, null, ...details, null, refers);
+    case 'unparsedEntityDecl': return entityMarkup(name, null, ...details, refers);
+    default: return notationMarkup(name, ...details);
+  }
+}
+
+const DEFAULT_ESCAPES = { '&': '&amp;', '<': '&lt;', '"': '&quot;', '\n': '&#10;', '\t': '&#9;' };
+
+const defaultMarkup = (value, refers) => inQuotes(value, (c) => DEFAULT_ESCAPES[c], refers);
+
+/**
+ * An entity's text is parsed where the entity is used, so what looks like a reference to another stays
+ * one. Any other & would be a mistake there, unless it is a reference itself.
+ */
+const entityTextMarkup = (value, refers) => inQuotes(value, (c, i) => {
+  if (c === '&') {
+    const end = value.indexOf(';', i);
+    return end > 0 && isNcName(value.slice(i + 1, end)) ? c : '&#38;';
+  }
+  return c === '%' ? '&#37;' : c === '"' ? '&#34;' : undefined;
+}, refers);
+
+/** Puts a value in the quotes that need fewer escapes. */
+function inQuotes(value, escape, refers) {
+  const quote = value.includes('"') && !value.includes("'") ? "'" : '"';
+  let written = '';
+  let i = 0;
+  for (const c of value) {
+    const escaped = quote === c || c !== '"' ? escape(c, i) : c;
+    written += escaped ?? (refers(c) ? `&#${c.codePointAt(0)};` : c);
+    i += c.length;
+  }
+  return quote + written + quote;
+}
+
 // ------------------------------------------------------------------------------- Writing XON
 
 /** Line breaks and tabs are legal as they are, so they are escaped only to be seen. */
-function quoted(value, showLines) {
+export function quoted(value, showLines) {
   return '"' + value.replace(/["\\\u0000-\u001f]/g, (c) => {
     switch (c) {
       case '"': return '\\"';
@@ -2545,6 +2726,10 @@ export class XonWriter extends Serializer {
     this.reportedGap = null;
     this.blankBefore = false; // whether a blank line goes in front of the next node
     this.blankBeforeText = false; // and in front of the text that isn't written yet
+    this.inDoctype = false;
+    this.attributesOf = null; // the element whose <!ATTLIST> is still open
+    this.attributesIndent = '';
+    this.firstAttribute = null;
   }
 
   /** When a filter has removed the node between two of these, the later one stands. */
@@ -2553,13 +2738,16 @@ export class XonWriter extends Serializer {
       if (hasBlankLine(space)) this.blankLine();
     } else if (!this.minified && isBlank(space)) {
       this.flushText(false);
+      this.endAttributes();
       this.reportedGap = space;
     }
   }
 
   /** Asks for a blank line in front of the next node, if that has another node in front of it. */
   blankLine() {
-    this.blankBefore = !this.minified;
+    if (this.minified) return;
+    this.endAttributes();
+    this.blankBefore = true;
   }
 
   characters(text) {
@@ -2604,7 +2792,8 @@ export class XonWriter extends Serializer {
   writeComment(text) {
     this.beginChild('node', OTHER);
     // A star, any number of backslashes and a slash would end it, or be taken for an escape.
-    this.out.write(`/*${text.replace(/\*(\\*)\//g, '*$1\\/')}*/`);
+    this.out.write(this.inDoctype ? `<!--${text}-->`
+      : `/*${text.replace(/\*(\\*)\//g, '*$1\\/')}*/`);
     this.last = OTHER;
     this.ended(true);
   }
@@ -2617,47 +2806,66 @@ export class XonWriter extends Serializer {
 
   writeEntity(name) {
     this.beginChild(name.startsWith('%') ? 'node' : 'reference', OTHER);
-    this.out.write(name.startsWith('%') ? name : '&' + name);
-    this.last = NAME;
+    this.out.write(name.startsWith('%') ? `${name};` : `&${name};`);
+    this.last = OTHER;
   }
 
   writeDoctypeStart(name, publicId, systemId) {
     this.beginChild('node', OTHER);
-    this.nodes.push(this.start(
-      '!doctype ' + name, present({ public: publicId, system: systemId }), false));
+    const node = this.start(`<!DOCTYPE ${name}${externalIdMarkup(publicId, systemId)}`, [], false);
+    this.nodes.push({ ...node, end: ']>', emptyEnd: '>' });
+    this.inDoctype = true;
   }
 
   writeDoctypeEnd() {
+    this.endAttributes();
     this.close(this.nodes.pop());
+    this.last = OTHER;
+    this.inDoctype = false;
   }
 
   writeElementDeclaration(name, model) {
-    this.leaf('!element ' + name, quoted(model, true));
+    this.writeDeclarationMarkup(elementMarkup(name, model));
   }
 
+  /**
+   * The attributes of one element that come one after the other share a declaration, with a line for
+   * each if there are more than one. The first waits until it is clear which it is.
+   */
   writeAttributeDeclaration(element, name, type, use, value) {
-    this.leafWithOptions(`!attribute ${element} ${name}`, { type, use, default: value });
+    const attribute = attributeMarkup(name, type, use, value, this.refers);
+    if (this.attributesOf !== element) {
+      this.writeDeclarationMarkup(`<!ATTLIST ${element}`);
+      this.attributesOf = element;
+      this.attributesIndent = this.out.indent;
+      this.firstAttribute = attribute;
+      return;
+    }
+    const between = this.minified ? ' ' : `\n${this.attributesIndent}${this.style.listIndent ?? this.style.indent}`;
+    if (this.firstAttribute !== null) this.out.write(between + this.firstAttribute);
+    this.firstAttribute = null;
+    this.out.write(between + attribute);
+  }
+
+  endAttributes() {
+    if (this.attributesOf === null) return;
+    this.out.write(`${this.firstAttribute === null ? '' : ' ' + this.firstAttribute}>`);
+    this.attributesOf = null;
   }
 
   writeEntityDeclaration(name, value, publicId, systemId, notation) {
-    if (value !== null) this.leaf('!entity ' + name, quoted(value, true));
-    else this.leafWithOptions('!entity ' + name, { public: publicId, system: systemId, notation });
+    this.writeDeclarationMarkup(
+      entityMarkup(name, value, publicId, systemId, notation, this.refers));
   }
 
   writeNotation(name, publicId, systemId) {
-    this.leafWithOptions('!notation ' + name, { public: publicId, system: systemId });
+    this.writeDeclarationMarkup(notationMarkup(name, publicId, systemId));
   }
 
-  leafWithOptions(name, options) {
+  writeDeclarationMarkup(markup) {
     this.beginChild('node', OTHER);
-    this.start(name, present(options), false);
-    this.ended(true);
-  }
-
-  leaf(name, value) {
-    this.beginChild('node', OTHER);
-    this.out.write(name + (this.minified ? '' : ' ') + value);
-    this.last = VALUE;
+    this.out.write(markup);
+    this.last = OTHER;
     this.ended(true);
   }
 
@@ -2692,9 +2900,10 @@ export class XonWriter extends Serializer {
     if (node.hasChildren) {
       const own = node.wrapped || (node.startsLine && node.lastGap?.includes('\n'))
         ? '\n' + node.indent : ' ';
-      this.out.write(this.gap(this.minified ? '' : own) + ']');
+      this.out.write(this.gap(this.minified ? '' : own) + (node.end ?? ']'));
       this.last = OTHER;
     } else {
+      if (node.emptyEnd) this.out.write(node.emptyEnd);
       this.reportedGap = null; // It was inside an empty pair of brackets, which isn't written.
     }
     this.ended(!node.hasChildren);
@@ -2703,6 +2912,7 @@ export class XonWriter extends Serializer {
 
   /** Writes the space in front of a child, and the bracket before the first. */
   beginChild(kind, token, blankLine = this.blankBefore) {
+    this.endAttributes();
     if (kind !== 'text' && kind !== 'blank') this.blankBefore = false;
     const parent = this.nodes[this.nodes.length - 1];
     if (!parent) {
@@ -2763,6 +2973,7 @@ export class XmlWriter extends Serializer {
     this.doctype = null;
     this.has = null;
     this.encoding = null;
+    this.refers = (c) => needsReference(c, this.xml11) || Boolean(this.has && !this.has(c));
   }
 
   writeDocumentEnd() {}
@@ -2825,26 +3036,22 @@ export class XmlWriter extends Serializer {
 
   writeElementDeclaration(name, model) {
     this.beginNode();
-    this.raw(`<!ELEMENT ${name} ${model}>\n`);
+    this.raw(elementMarkup(name, model) + '\n');
   }
 
   writeAttributeDeclaration(element, name, type, use, value) {
     this.beginNode();
-    this.raw(`<!ATTLIST ${element} ${name} ${type}${use === null ? '' : ' ' + use}`);
-    this.out.write((value === null ? '' : ` "${this.escaped(value, true)}"`) + '>\n');
+    this.raw(`<!ATTLIST ${element} ${attributeMarkup(name, type, use, value, this.refers)}>\n`);
   }
 
   writeEntityDeclaration(name, value, publicId, systemId, notation) {
     this.beginNode();
-    this.raw(`<!ENTITY ${name.startsWith('%') ? '% ' + name.slice(1) : name}`);
-    if (value !== null) this.out.write(` "${this.entityValue(value)}"`);
-    this.raw(externalIdMarkup(publicId, systemId)
-      + (notation === null ? '' : ' NDATA ' + notation) + '>\n');
+    this.raw(entityMarkup(name, value, publicId, systemId, notation, this.refers) + '\n');
   }
 
   writeNotation(name, publicId, systemId) {
     this.beginNode();
-    this.raw(`<!NOTATION ${name}${externalIdMarkup(publicId, systemId)}>\n`);
+    this.raw(notationMarkup(name, publicId, systemId) + '\n');
   }
 
   writeEntity(name) {
@@ -2893,12 +3100,6 @@ export class XmlWriter extends Serializer {
     });
   }
 
-  /** An entity's text is itself parsed later, so only this first layer is undone here. */
-  entityValue(value) {
-    return value.replace(this.special(), (c) =>
-      (c === '&' || c === '%' || c === '"' ? `&#${c.charCodeAt(0)};` : this.character(c)));
-  }
-
   /** The characters worth a look. All of them, when the encoding may lack some. */
   special() {
     return this.has ? /[^]/gu
@@ -2907,16 +3108,8 @@ export class XmlWriter extends Serializer {
 
   /** One character, or a reference to it. */
   character(c) {
-    return needsReference(c, this.xml11) || (this.has && !this.has(c))
-      ? `&#${c.codePointAt(0)};` : c;
+    return this.refers(c) ? `&#${c.codePointAt(0)};` : c;
   }
-}
-
-function externalIdMarkup(publicId, systemId) {
-  const start = publicId !== null ? ` PUBLIC "${publicId}"` : systemId !== null ? ' SYSTEM' : '';
-  if (systemId === null) return start;
-  const quote = systemId.includes('"') ? "'" : '"';
-  return `${start} ${quote}${systemId}${quote}`;
 }
 
 // ------------------------------------------------------------------------------- Indentation
@@ -2947,7 +3140,7 @@ export class Indentation {
     // Whatever belongs to the prolog goes straight through.
     for (const event of ['setDocumentLocator', 'startDocument', 'declaration', 'elementDecl',
       'attributeDecl', 'internalEntityDecl', 'externalEntityDecl', 'notationDecl',
-      'unparsedEntityDecl']) {
+      'unparsedEntityDecl', 'startEntity', 'endEntity']) {
       this[event] = (...details) => target[event]?.(...details);
     }
   }

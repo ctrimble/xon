@@ -47,7 +47,28 @@ export function nameEnd(text, i) {
 /** Whether the character here starts nothing at all. */
 export function isStray(text, i, inDoctype = false) {
   return i < text.length && !' \t\r\n"[]{}#?!&'.includes(text[i]) && !isComment(text, i)
-    && !isInstruction(text, i) && !(inDoctype && isParameter(text, i));
+    && !isInstruction(text, i) && !isMarkup(text, i, inDoctype) && !(inDoctype && isParameter(text, i));
+}
+
+/** Whether something in XML's own form opens here that can be read. */
+const isMarkup = (text, i, inDoctype) => text.startsWith('<!', i)
+  && (inDoctype || text.startsWith('<!--', i) || text.startsWith('<!DOCTYPE', i));
+
+/**
+ * Where the reference to an entity ends that opens here, or -1 if there is none. `lenient` is whether
+ * it may be one to a character, or have no semicolon.
+ */
+export function referenceEnd(text, open, lenient) {
+  let name = open + 1;
+  let end;
+  if (lenient && text[name] === '#') {
+    end = ++name;
+    while (/[0-9A-Za-z]/.test(text[end] ?? '')) end++;
+  } else {
+    end = ncNameEnd(text, name);
+  }
+  if (end === name) return -1;
+  return text[end] === ';' ? end + 1 : lenient ? end : -1;
 }
 
 /** What stands after // means the same as between the marks with a space on each side. */
@@ -73,6 +94,38 @@ export class Ahead {
     this.text = text;
     this.unclosed = false;
     this.unclosedInstruction = false;
+    this.unclosedDoctype = false;
+  }
+
+  /** Where the comment in XML's form that opens here ends, or -1 if it never closes. */
+  xmlCommentEnd(open) {
+    const end = this.text.indexOf('-->', open + 4);
+    return end < 0 ? -1 : end + 3;
+  }
+
+  /** Where the DOCTYPE that opens here ends, or -1 if it never closes. */
+  doctypeEnd(open) {
+    const { text } = this;
+    let subset = false;
+    let i = this.unclosedDoctype ? -1 : open;
+    while (i >= 0 && i < text.length) {
+      const c = text[i];
+      if (c === '"' || c === "'") {
+        const close = text.indexOf(c, i + 1);
+        i = close < 0 ? text.length : close + 1;
+      } else if (text.startsWith('<!--', i)) {
+        i = this.xmlCommentEnd(i);
+      } else if (isInstruction(text, i)) {
+        i = this.instructionEnd(i);
+      } else if (c === '>' && !subset) {
+        return i + 1;
+      } else {
+        subset = c === '[' || (subset && c !== ']');
+        i++;
+      }
+    }
+    this.unclosedDoctype = true;
+    return -1;
   }
 
   /** Where the instruction that opens here ends, or -1 if none does or it never closes. */

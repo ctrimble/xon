@@ -5,19 +5,23 @@
  * This settles what can be settled on the spot. repair.js decides where strings end and where the
  * brackets belong, and hands the nodes back in the order that they go into the tree.
  */
+import { quoted } from '../../js/xon.js';
 import {
-  hex, isChar, isSpace, needsReference, documentProblem, externalIdProblem, DtdSyntax,
+  hex, isChar, isSpace, needsReference, documentProblem, DtdSyntax,
 } from './chars.js';
 import {
-  CLOSE, END, MISPLACED_XML, Mistake, OLD_INSTRUCTION, OLD_PARAMETER, OLD_XML, OPEN, PROPERTIES, QUOTE, Reader, declaredPrefix,
+  CLOSE, END, MISPLACED_XML, OLD_INSTRUCTION, OLD_XML, OPEN, PROPERTIES, QUOTE, Reader, XML_COMMENT,
+  declaredPrefix,
 } from './read.js';
 import {
-  comment, commentValue, isComment, isInstruction, isParameter, isStray, lineComment, lineEnd, skipSpace, spansLines,
+  comment, commentValue, isComment, isInstruction, isStray, lineComment, lineEnd, skipSpace,
+  spansLines,
 } from './ahead.js';
+import { DoctypeMender } from './mend-doctype.js';
+import { Mistake } from './mistake.js';
 import { Placement, Quotes, bareValueEnd, contentEnd, indentation } from './repair.js';
 
 const UNKNOWN = '\ufffd';
-const XML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const CURLY = 'XON has no curly braces. An element is its name, its attributes, and then its children'
   + ' in [ ]';
 const LATE = "expected a node but found '='. Attributes go right after their element's name";
@@ -41,9 +45,8 @@ class Mender extends Reader {
     this.attributePlaces = new Map();
     /** Comments found inside the start of an element, which go in front of it. */
     this.misplacedComments = [];
-    this.entityBeingDeclared = null;
-    /** Entities whose only declaration was dropped, so that using them is no news. */
-    this.droppedEntities = new Set();
+    /** What reads the DOCTYPE, once there is one. */
+    this.doctypeMender = null;
     /** What has been said once and needs no repeating. */
     this.slipLines = new Set();
     this.seenCurly = false;
@@ -95,11 +98,15 @@ class Mender extends Reader {
     return this.parent.kind === 'doctype';
   }
 
+  /** Whether this is a DOCTYPE from before version 0.5, whose repairs are all one. */
+  get inOldDoctype() {
+    return this.inDoctype && this.doctypeMender.old;
+  }
+
   // --------------------------------------------------------------------------------------- Nodes
 
   item() {
     this.whitespace();
-    if (this.inDoctype) return this.declarationItem();
     this.placeComments();
     if (isComment(this.text, this.pos)) return this.comment();
     if (this.nextElement || this.atName()) return this.element();
@@ -107,7 +114,11 @@ class Mender extends Reader {
     switch (this.text[start]) {
       case undefined: return false;
       case '#': return this.comment();
-      case '<': return isInstruction(this.text, start) ? this.instruction() : this.dropStray();
+      case '<':
+        if (isInstruction(this.text, start)) return this.instruction();
+        if (this.text.startsWith('<!DOCTYPE', start)) return this.doctype();
+        if (this.text.startsWith('<!--', start)) return this.xmlComment();
+        return this.dropStray();
       case '?': return this.oldInstruction();
       case '&': return this.entity();
       case '!': return this.prolog();
@@ -240,20 +251,60 @@ class Mender extends Reader {
         this.pos = stop;
       }
     }
+    const legal = this.legalComment(value, start);
+    if (old) {
+      old.end = this.pos;
+      const replacement = this.inDoctype ? `<!--${legal}-->` : comment(legal);
+      if (/^.{1,60}$/.test(replacement)) {
+        old.message = `a comment is written ${replacement} ${this.inDoctype ? 'in a DOCTYPE'
+          : 'in XON'}, not with a '#'`;
+      }
+      if (this.inOldDoctype) {
+        this.doctypeMender.edits.push({ start, end: this.pos, text: replacement });
+      } else {
+        old.replacement = replacement;
+        old.title = this.inDoctype ? 'Write it as <!-- -->' : 'Write it as /* */';
+      }
+    }
+    return { kind: 'comment', start, end: this.pos, value: legal };
+  }
+
+  /** Reads a comment in XML's own form, which only a DOCTYPE has. */
+  xmlComment() {
+    const { text, pos: start } = this;
+    const misplaced = this.inDoctype ? null : this.report(XML_COMMENT, start, start + 4);
+    const end = this.ahead.xmlCommentEnd(start);
+    this.pos += 4;
+    let value;
+    if (end >= 0) {
+      value = this.rawTo(end - 3);
+      this.pos = end;
+    } else {
+      const more = /[[\]=]/.test(text.slice(this.pos));
+      const stop = more ? contentEnd(text, this.pos) : text.length;
+      const { line } = this.lines.at(start);
+      this.slip(`the comment that opened on line ${line + 1} never closes`, start, stop)
+        .repairedAt = stop;
+      this.cutOff ||= !more;
+      value = lineComment(this.rawTo(stop));
+    }
+    const legal = this.legalComment(value, start);
+    if (misplaced) {
+      Object.assign(misplaced,
+        { end: this.pos, replacement: comment(legal), title: 'Write it as /* */' });
+    }
+    this.deliver('comment', start, { value: legal });
+    return true;
+  }
+
+  /** The text of a comment without what XML can't hold in one. */
+  legalComment(value, start) {
     const legal = this.withoutReferences(
       value.replaceAll('\r', '\n').replace(/-(?=-)/g, '- ').replace(/-$/, '- '));
     if (legal !== value) {
       this.report('this comment holds something that XML can\'t, like "--"', start, this.pos);
     }
-    if (old) {
-      old.end = this.pos;
-      old.replacement = comment(legal);
-      old.title = 'Write it as /* */';
-      if (/^.{1,60}$/.test(old.replacement)) {
-        old.message = `a comment is written ${old.replacement} in XON, not with a '#'`;
-      }
-    }
-    return { kind: 'comment', start, end: this.pos, value: legal };
+    return legal;
   }
 
   restOfLine() {
@@ -353,7 +404,7 @@ class Mender extends Reader {
       return true;
     }
     const after = this.pos;
-    const old = this.report(OLD_INSTRUCTION, start, after);
+    const old = this.inOldDoctype ? {} : this.report(OLD_INSTRUCTION, start, after);
     const end = this.instructionEndOnLine(after);
     let data = '';
     if (end >= 0) {
@@ -365,7 +416,9 @@ class Mender extends Reader {
       else this.pos = after;
     }
     const written = this.deliverInstruction(start, target, data);
-    if (written !== null) {
+    if (written !== null && this.inOldDoctype) {
+      this.doctypeMender.edits.push({ start, end: this.pos, text: written });
+    } else if (written !== null) {
       old.end = this.pos;
       old.replacement = written;
       old.title = 'Write it as <?…?>';
@@ -406,49 +459,39 @@ class Mender extends Reader {
   }
 
   entity() {
-    const start = this.pos++;
-    const old = this.text[start] === '&' && this.text[this.pos] === '%';
-    const parameter = old || this.text[start] === '%';
-    if (old) this.pos++;
+    const start = this.pos;
+    const character = this.characterReference();
+    if (character !== null) {
+      const { value, end } = character;
+      this.report(this.characterProblem(character), start, end,
+        { replacement: quoted(value, true), title: `Write it as ${quoted(value, true)}` });
+      this.pos = end;
+      this.put('text', start, { kind: 'reference', name: character.written, value });
+      return true;
+    }
+    this.pos++;
     if (!this.atName()) {
       this.slip("'&' needs a name right after it", start);
+      if (this.text[this.pos] === '#') this.pos++;
       return true;
     }
     const name = this.ncName('an entity name');
-    const end = this.pos;
-    if (this.text[end] === ';') {
-      this.slip("a reference has no ';' in XON", end);
-      this.pos++;
-    }
-    if (this.inDoctype) {
-      if (parameter) {
-        if (old) {
-          this.report(OLD_PARAMETER, start, end, { replacement: `%${name}`, title: `Write it as %${name}` });
-        }
-        this.undeclaredEntitiesAllowed = !this.standalone;
-        this.add('reference', start, { name: `%${name}`, value: null });
-      } else {
-        this.report('a reference among the declarations is to a parameter entity, like %name',
-          start, end);
+    const closed = this.text[this.pos] === ';';
+    if (closed) this.pos++;
+    const problem = this.entityProblem(name);
+    if (problem === null) {
+      if (!closed) {
+        this.report(`a reference to an entity is written &${name}; in XON, with the ';'`, start,
+          this.pos, { replacement: `&${name};`, title: `Write it as &${name};` });
       }
-      return true;
-    }
-    const internal = this.internalEntities.has(name);
-    if (!parameter && !internal
-      && (this.externalEntities.has(name) || this.undeclaredEntitiesAllowed)) {
       this.put('text', start, { kind: 'reference', name, value: null });
       return true;
     }
-    // What can't be a reference is kept as the text that it was meant for.
-    const text = parameter || internal ? undefined : XML_ENTITIES[name];
-    if (text !== undefined || parameter || internal || !this.droppedEntities.has(name)) {
-      this.report(internal
-        ? `the entity '${name}' has text of its own, and this format never expands entities. Write the`
-          + ' text instead'
-        : text === undefined ? `the entity '${name}' is not declared`
-          : `&${name} is XML's way to write a character. XON has it as it is`, start, end);
+    // What can't be a reference is kept as text.
+    if (this.entities.has(name) || !this.doctypeMender?.droppedEntities.has(name)) {
+      this.report(problem, start, this.pos);
     }
-    this.put('text', start, { kind: 'reference', name, value: text ?? `&${name};` });
+    this.put('text', start, { kind: 'reference', name, value: `&${name};` });
     return true;
   }
 
@@ -469,17 +512,39 @@ class Mender extends Reader {
     const beforeRoot = !this.placement.root;
     if (keyword === 'doctype' && !this.seenDoctype && beforeRoot
       && this.atName(this.ahead.skipComments(end))) {
-      this.doctype(start);
+      this.pos = start;
+      this.doctypeMender = new DoctypeMender(this);
+      this.doctypeMender.pos = end;
+      this.seenDoctype = true;
+      this.doctypeMender.readOld();
+      this.learn(this.doctypeMender);
       return true;
     }
-    this.report(keyword !== 'doctype'
-      ? `expected '!doctype' but found '!${keyword}'`
-      : this.seenDoctype ? 'a second doctype'
-        : beforeRoot ? "a doctype needs the root element's name"
-          : 'the doctype goes before the root element', start, end);
+    this.report(keyword !== 'doctype' ? `'!${keyword}' means nothing here`
+      : this.misplacedDoctype() ?? "a DOCTYPE needs the root element's name", start, end);
     this.skipDeclaration(start);
     if (this.text.charCodeAt(skipSpace(this.text, this.pos)) === OPEN) this.skipBlock();
     return true;
+  }
+
+  doctype() {
+    const start = this.pos;
+    const misplaced = this.misplacedDoctype();
+    if (misplaced !== null) {
+      const end = this.ahead.doctypeEnd(start);
+      this.pos = end < 0 ? lineEnd(this.text, start) : end;
+      this.report(misplaced, start, this.pos);
+      return true;
+    }
+    this.placeComments();
+    this.doctypeMender = new DoctypeMender(this);
+    this.readDoctype(this.doctypeMender);
+    return true;
+  }
+
+  misplacedDoctype() {
+    return this.seenDoctype ? 'a second DOCTYPE'
+      : this.placement.root ? 'the DOCTYPE goes before the root element' : null;
   }
 
   /** Reads the XML declaration as it was before version 0.5, with no end of its own. */
@@ -582,7 +647,9 @@ class Mender extends Reader {
 
   documentProperties(start, closes) {
     const nameEnd = this.pos;
+    this.quotes.inProperties = true;
     const { attributes, values } = this.options('<?xml', PROPERTIES);
+    this.quotes.inProperties = false;
     const end = this.headerEnd;
     const alone = [
       documentProblem(values[0], null, null), documentProblem('1.0', values[1], null),
@@ -605,95 +672,10 @@ class Mender extends Reader {
         ? attributes.at(-1)?.end ?? nameEnd : this.pos);
   }
 
-  doctype(start) {
-    this.seenDoctype = true;
-    this.inside();
-    const name = this.qName("the doctype's root element name");
-    const { attributes, values } = this.options('a doctype', ['public', 'system']);
-    const problem = externalIdProblem(...values, false, this.xml11);
-    const end = attributes.at(-1)?.end ?? name.end;
-    if (problem !== null) {
-      this.report(problem, start, end, { place: this.here() });
-      values.fill(null);
-    }
-    this.undeclaredEntitiesAllowed = values[1] !== null && !this.standalone;
-    this.placeComments();
-    const node = this.add('doctype', start, {
-      name, attributes, values, children: [], open: -1, close: -1, end, bindings: this.top.bindings,
-    });
-    if (this.text[this.pos] === '{') this.curly();
-    if (this.text[this.pos] === '{' || this.peek() === OPEN) this.open(node);
-  }
-
   unknownOption(what, attribute) {
     if (this.inDoctype) super.unknownOption(what, attribute);
     const place = this.attributePlaces.get(attribute.name.text);
     this.report(`${what} has no '${attribute.name.text}'`, place, place + attribute.name.text.length);
-  }
-
-  entityName() {
-    this.entityBeingDeclared = super.entityName();
-    return this.entityBeingDeclared;
-  }
-
-  declarationItem() {
-    const start = this.pos;
-    const found = `expected a declaration or ']' in the doctype but found ${this.show()}`;
-    if (this.nextElement || this.atName()) {
-      this.slip(found, start);
-      this.endDoctype();
-      return true;
-    }
-    switch (this.text[start]) {
-      case '/':
-        return isComment(this.text, start) ? this.comment() : this.dropStray();
-      case '#': return this.comment();
-      case '<': return isInstruction(this.text, start) ? this.instruction() : this.dropStray();
-      case '?': return this.oldInstruction();
-      case '%': return isParameter(this.text, start) ? this.entity() : this.dropStray();
-      case '&': return this.entity();
-      case '!':
-        this.entityBeingDeclared = null;
-        try {
-          this.declaration();
-        } catch (e) {
-          if (!(e instanceof Mistake)) throw e;
-          if (this.entityBeingDeclared !== null) this.droppedEntities.add(this.entityBeingDeclared);
-          this.slip(e.message, start, Math.max(this.here(), start + 1));
-          this.skipDeclaration(start);
-        }
-        return true;
-      case '}':
-        this.curly();
-        // falls through
-      case ']':
-        this.close();
-        return true;
-      case undefined: {
-        const { name } = this.parent;
-        this.report(found, name.start, name.end,
-          { place: start, repairedAt: start, minor: this.cutOff });
-        this.endDoctype();
-        return true;
-      }
-      case '"':
-        this.slip(found);
-        this.string('value');
-        return true;
-      case '[': case '{':
-        this.slip(found);
-        this.pos++;
-        return true;
-      default:
-        return this.dropStray();
-    }
-  }
-
-  /** Ends the doctype without a ']'. */
-  endDoctype() {
-    const node = this.parent;
-    node.end = Math.max(node.end, node.children.at(-1)?.end ?? 0);
-    this.parent = node.parent;
   }
 
   // ------------------------------------------------------------------------------------ Elements

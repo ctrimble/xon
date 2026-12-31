@@ -45,6 +45,9 @@ abstract class SaxSerializer extends DefaultHandler2 {
   private Style style = Style.DEFAULT;
   private Integer attributeWidth;
   private String unreadParameterEntity;
+  private final Set<String> internalEntities = new HashSet<>();
+  /** How many parameter entities the declarations now come from. */
+  private int insideEntities;
 
   abstract void writeStart(String name, List<Attribute> attributes)
       throws IOException, SAXException;
@@ -109,6 +112,11 @@ abstract class SaxSerializer extends DefaultHandler2 {
   /** Whether the document follows XML 1.1, which allows more characters. */
   final boolean isXml11() {
     return xml11;
+  }
+
+  /** Whether XML can only hold the character as a reference. */
+  boolean refers(int c) {
+    return XmlChars.needsReference(c, xml11);
   }
 
   @Override
@@ -260,7 +268,7 @@ abstract class SaxSerializer extends DefaultHandler2 {
   public void ignorableWhitespace(char[] ch, int start, int length) throws SAXException {}
 
   /** Says that a blank line comes before the next node, though its spacing was dropped. */
-  void blankLine() {}
+  void blankLine() throws SAXException {}
 
   /** Whether text has come that isn't written yet, because more of it may follow. */
   final boolean hasText() {
@@ -320,13 +328,20 @@ abstract class SaxSerializer extends DefaultHandler2 {
     run(this::writeDoctypeEnd);
   }
 
-  /** What the external subset declares belongs to that file, not to this document. */
+  /**
+   * What the external subset declares belongs to that file, not to this document. A parameter entity
+   * is written as the reference that it was, and not what it stands for.
+   */
   @Override
-  public void startEntity(String name) {
+  public void startEntity(String name) throws SAXException {
     if (name.equals("[dtd]")) {
       inExternalSubset = true;
     } else if (inDtd && externalEntities.contains(name)) {
       unreadParameterEntity = name;
+    } else if (inDtd && !inExternalSubset && name.startsWith("%")
+        && internalEntities.contains(name)) {
+      run(() -> writeEntity(name));
+      insideEntities++;
     }
   }
 
@@ -340,6 +355,8 @@ abstract class SaxSerializer extends DefaultHandler2 {
       inExternalSubset = false;
     } else if (name.equals(unreadParameterEntity)) {
       skippedEntity(name);
+    } else if (insideEntities > 0 && name.startsWith("%")) {
+      insideEntities--;
     }
   }
 
@@ -372,6 +389,7 @@ abstract class SaxSerializer extends DefaultHandler2 {
   @Override
   public void internalEntityDecl(String name, String value) throws SAXException {
     if (!inExternalSubset) {
+      internalEntities.add(name);
       run(() -> writeEntityDeclaration(name, legal(value), null, null, null));
     }
   }
@@ -434,12 +452,15 @@ abstract class SaxSerializer extends DefaultHandler2 {
     }
   }
 
-  private interface Output {
+  interface Output {
     void write() throws IOException, SAXException;
   }
 
-  private void run(Output output) throws SAXException {
+  final void run(Output output) throws SAXException {
     unreadParameterEntity = null;
+    if (insideEntities > 0) {
+      return;
+    }
     try {
       output.write();
     } catch (IOException e) {

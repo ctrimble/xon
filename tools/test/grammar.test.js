@@ -46,7 +46,7 @@ test('tells an attribute from an element', async () => {
 });
 
 test('colors comments, instructions, references, escapes and mistakes', async () => {
-  const text = '/* one [\ntwo \" x= *\\/ */ <?go x="1" [?> &ext "\\n\\q" { %';
+  const text = '/* one [\ntwo \" x= *\\/ */ <?go x="1" [?> &ext; &no "\\n\\q" { %';
   const found = plainly(await colored(text));
   const of = (t) => found.find(([x]) => x === t)?.[1];
   assert.equal(of('two " x= '), 'comment.block');
@@ -54,6 +54,7 @@ test('colors comments, instructions, references, escapes and mistakes', async ()
   assert.equal(of('go'), 'keyword.other.instruction');
   assert.equal(of(' x="1" ['), 'string.unquoted.instruction');
   assert.equal(of('ext'), 'constant.character.entity');
+  assert.equal(of('&no'), 'invalid.illegal.reference');
   assert.equal(of('\\n'), 'constant.character.escape');
   assert.equal(of('\\q'), 'invalid.illegal.escape');
   assert.equal(of('{'), 'invalid.illegal.character');
@@ -86,6 +87,35 @@ test('colors the attributes of <?xml, and nothing after its end', async () => {
     ['xml', 'keyword.other.instruction'], ['version', 'entity.other.attribute-name'],
     ['1.0', 'string.quoted.double.value'], ['a', 'entity.name.tag'],
     ['xml-x', 'keyword.other.instruction'], [' y="1"', 'string.unquoted.instruction'],
+  ]);
+});
+
+test('colors a DOCTYPE as XML writes it', async () => {
+  const found = plainly(await colored(`<!DOCTYPE p:a SYSTEM "a]>" [ // <!-- ]> -->
+<!ELEMENT p:a (#PCDATA|b)*> <!ATTLIST b
+ c (x|y) 'x&e;' ID CDATA #IMPLIED>
+<!ENTITY % p "d%q;"> %p; <!NOTATION n PUBLIC "m"> !element ]> <!-- c --> <!ELEMENT b`));
+  assert.deepEqual(found.filter(([, scope]) => !/^(?:punctuation|keyword\.operator)/.test(scope)), [
+    ['DOCTYPE', 'keyword.other.declaration'], ['p:a', 'entity.name.tag'],
+    ['SYSTEM', 'storage.modifier.dtd'], ['a]>', 'string.quoted.double.dtd'],
+    ['/', 'invalid.illegal.character'], ['/', 'invalid.illegal.character'],
+    [' ]> ', 'comment.block.xml'],
+    ['ELEMENT', 'keyword.other.declaration'], ['p:a', 'entity.name.tag'],
+    ['#PCDATA', 'storage.modifier.dtd'], ['b', 'entity.name.tag'],
+    ['ATTLIST', 'keyword.other.declaration'], ['b', 'entity.name.tag'],
+    ['c', 'entity.other.attribute-name'], ['x', 'constant.other.token'], ['y', 'constant.other.token'],
+    ['x', 'string.quoted.single.dtd'], ['&e;', 'constant.character.entity'],
+    ['ID', 'entity.other.attribute-name'], ['CDATA', 'storage.type.dtd'],
+    ['#IMPLIED', 'storage.modifier.dtd'],
+    ['ENTITY', 'keyword.other.declaration'], ['%', 'keyword.other.parameter'],
+    ['p', 'entity.name.entity'], ['d', 'string.quoted.double.dtd'], ['q', 'constant.character.entity'],
+    ['p', 'constant.character.entity'],
+    ['NOTATION', 'keyword.other.declaration'], ['n', 'entity.name.notation'],
+    ['PUBLIC', 'storage.modifier.dtd'], ['m', 'string.quoted.double.dtd'],
+    ...[...'!element'].map((c) => [c, 'invalid.illegal.character']),
+    ['<!--', 'invalid.illegal.comment'], [' c ', 'invalid.illegal.comment'],
+    ['-->', 'invalid.illegal.comment'], ['<!ELEMENT', 'invalid.illegal.declaration'],
+    ['b', 'entity.name.tag'],
   ]);
 });
 

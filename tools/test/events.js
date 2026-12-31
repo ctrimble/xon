@@ -1,5 +1,12 @@
 import { declaredPrefix } from '../src/parse.js';
 
+const DECLARED = {
+  elementDecl: 'element declaration', attributeDecl: 'attribute declaration',
+  internalEntityDecl: 'entity', externalEntityDecl: 'external entity', notationDecl: 'notation',
+  unparsedEntityDecl: 'unparsed entity', comment: 'comment', processingInstruction: 'instruction',
+  skippedEntity: 'entity reference',
+};
+
 /**
  * Lists what a tree says, one line per item, just as the EventRecorder of the Java version lists
  * what its readers say.
@@ -12,11 +19,16 @@ export function eventsOf(document) {
     text = '';
     events.push(parts.join(' | '));
   };
+  /** What a DOCTYPE says, which a handler of ../../js/xon.js would be called with. */
+  const declared = (event, ...details) => {
+    if (event !== 'startEntity' && event !== 'endEntity') add(DECLARED[event], ...details.map(String));
+  };
   const early = document.children.filter((n) => n.early);
   let first = true;
 
   const say = (node) => {
-    if (node.value === null) add('entity reference', node.name);
+    if (node.calls) node.calls.forEach((call) => declared(...call));
+    else if (node.value === null) add('entity reference', node.name);
     else text += node.value;
   };
 
@@ -63,23 +75,9 @@ export function eventsOf(document) {
         waiting.push({ end: ['end doctype'] });
         for (const child of [...node.children].reverse()) waiting.push({ node: child });
         break;
-      case 'declaration': add(...declaration(node)); break;
+      case 'declaration': say(node); break;
       default: throw new Error(node.kind);
     }
   }
   return events;
-}
-
-function declaration({ keyword, names, values, value }) {
-  const name = names[0].text;
-  switch (keyword) {
-    case 'element': return ['element declaration', name, value];
-    case 'attribute':
-      return ['attribute declaration', name, names[1].text, ...values.map(String)];
-    case 'notation': return ['notation', name, ...values.map(String)];
-    default:
-      if (value !== null) return ['entity', name, value];
-      return values[2] === null ? ['external entity', name, ...values.slice(0, 2).map(String)]
-        : ['unparsed entity', name, ...values.map(String)];
-  }
 }

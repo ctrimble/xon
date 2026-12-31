@@ -66,8 +66,13 @@ final class RandomDocument {
     if (chance(2)) {
       out.elementDecl("a", pick("EMPTY", "ANY", "(#PCDATA)", "(#PCDATA|b)*", "((a,b?)|c+)*"));
       out.attributeDecl("nosuch", "x", pick("CDATA", "ID", "(l|r)", "NMTOKENS"), "#IMPLIED", null);
-      out.attributeDecl("nosuch", "y", "CDATA", null, text(4));
-      out.internalEntityDecl("int", pick("plain", "\ud83d\ude00x\ud83d\ude00", "a &amp; b", "&#60;", "\"", "100% &other;"));
+      for (int i = 0; chance(2) && i < 3; i++) {
+        out.attributeDecl(pick("nosuch", "other"), "y" + i, "CDATA", chance(4) ? "#FIXED" : null, text(4));
+      }
+      if (chance(2)) {
+        parameterEntities();
+      }
+      out.internalEntityDecl("int", pick("plain", "\ud83d\ude00x\ud83d\ude00", "a &amp; b", "&#60;", "\"", "100% &other;", "it's \"it\"", "a\nb", "& &a &#1; &lt;"));
       out.externalEntityDecl("ext", chance(2) ? "pub" : null, "ext.xml");
       out.notationDecl("gif", null, "gif");
       out.unparsedEntityDecl("pic", null, "pic.gif", "gif");
@@ -75,6 +80,23 @@ final class RandomDocument {
       entities = true;
     }
     out.endDTD();
+  }
+
+  private void parameterEntities() throws SAXException {
+    out.internalEntityDecl("%p", "<!ELEMENT none ANY>\n<!-- c --><!ATTLIST none n CDATA 'v'> <?p?>");
+    out.externalEntityDecl("%q", null, "q.mod");
+    if (chance(2)) {
+      out.startEntity("%p");
+      out.elementDecl("none", "ANY");
+      out.comment(" c ".toCharArray(), 0, 3);
+      out.attributeDecl("none", "n", "CDATA", null, "v");
+      out.processingInstruction("p", "");
+      out.endEntity("%p");
+    }
+    if (chance(2)) {
+      out.skippedEntity("%q");
+    }
+    instruction();
   }
 
   private void misc() throws SAXException {

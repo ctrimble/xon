@@ -13,8 +13,10 @@ import java.util.List;
  *     up under it
  * @param attributeIndent what the lines of attributes add to the tag's own indentation, when they
  *     don't hang
+ * @param listIndent what the lines of an {@code <!ATTLIST>} add to its own indentation
  */
-public record Style(String indent, int attributeWidth, boolean hanging, String attributeIndent) {
+public record Style(String indent, int attributeWidth, boolean hanging, String attributeIndent,
+    String listIndent) {
 
   public static final Style DEFAULT = new Style("  ", 100, false, "    ");
   public static final int ONE_LINE = Integer.MAX_VALUE;
@@ -32,8 +34,12 @@ public record Style(String indent, int attributeWidth, boolean hanging, String a
    */
   public static final String GUESS = "urn:xon:guess-style";
 
+  public Style(String indent, int attributeWidth, boolean hanging, String attributeIndent) {
+    this(indent, attributeWidth, hanging, attributeIndent, indent);
+  }
+
   public Style withAttributeWidth(int width) {
-    return new Style(indent, width, hanging, attributeIndent);
+    return new Style(indent, width, hanging, attributeIndent, listIndent);
   }
 
   boolean wraps(String name, List<SaxSerializer.Attribute> attributes) {

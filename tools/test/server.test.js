@@ -70,9 +70,9 @@ test('formatting keeps blank lines between nodes, as one each', async () => {
 });
 
 test('formatting twice changes nothing, even where only text is left on lines of its own', async () => {
-  await client.open(URI, 'a [ "t"\n      ?p ""\n"u" ]');
-  const once = edited('a [ "t"\n      ?p ""\n"u" ]', await ask('formatting'));
-  assert.equal(once, 'a [ "t" ?p ""\n      "u"\n]\n');
+  await client.open(URI, 'a [ "t"\n      br\n"u" ]');
+  const once = edited('a [ "t"\n      br\n"u" ]', await ask('formatting'));
+  assert.equal(once, 'a [ "t" br\n      "u"\n]\n');
   await client.open(URI, once);
   assert.deepEqual(await ask('formatting'), []);
 });
@@ -147,7 +147,7 @@ test('offers to rewrite comments from before version 0.4', async () => {
 });
 
 test('offers to rewrite what version 0.5 changed, one by one or all at once', async () => {
-  const text = '!document version="1.0"\n!doctype a [ &%p ]\n# "why"\na [ ?php "echo \\"x\\"; " ?q ]\n';
+  const text = '!document version="1.0"\n!doctype a [ !element a "ANY" &%p ]\n# "why"\na [ ?php "echo \\"x\\"; " ?q &e ]\n';
   await client.open(URI, text);
   const start = { line: 0, character: 4 };
   const [one, all, ...none] =
@@ -156,7 +156,7 @@ test('offers to rewrite what version 0.5 changed, one by one or all at once', as
   assert.equal(one.title, 'Write it as <?xml …?>');
   assert.equal(edited(text, one.edit.changes[URI]), text.replace('!document version="1.0"', '<?xml version="1.0"?>'));
   assert.equal(edited(text, all.edit.changes[URI]),
-    '<?xml version="1.0"?>\n!doctype a [ %p ]\n/*why*/\na [ <?php echo "x"; ?> <?q?> ]\n');
+    '<?xml version="1.0"?>\n<!DOCTYPE a [ <!ELEMENT a ANY> %p; ]>\n/*why*/\na [ <?php echo "x"; ?> <?q?> &e; ]\n');
 });
 
 test('the comment key puts lines in a comment and takes them out again', async () => {

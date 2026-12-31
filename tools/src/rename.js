@@ -92,10 +92,11 @@ export function renamePrefix(document, at, prefix) {
   for (const node of walk(document)) {
     const names = node.kind === 'doctype' ? [node.name] : node.kind === 'declaration' ? node.names : [];
     for (const name of names) {
+      if (name.start < 0) continue; // From the text of a parameter entity.
       if (name.prefix === old) edit(uncertain, name.start);
       else if (name.prefix === 'xmlns' && name.local === old) edit(uncertain, name.end - old.length);
     }
-    if (node.kind === 'declaration' && node.keyword === 'element') {
+    if (node.kind === 'declaration' && node.keyword === 'ELEMENT') {
       mentions(node.names[0].end, node.end, qualified);
     }
   }

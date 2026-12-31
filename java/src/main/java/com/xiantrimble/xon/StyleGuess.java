@@ -29,6 +29,7 @@ final class StyleGuess {
   /** What less likely places say, for a document that shows its indentation nowhere else. */
   private final Map<String, Integer> otherIndents = new HashMap<>();
   private final Map<String, Integer> attributeIndents = new HashMap<>();
+  private final Map<String, Integer> listIndents = new HashMap<>();
 
   List<Tag> tags() {
     return tags;
@@ -69,6 +70,17 @@ final class StyleGuess {
     }
   }
 
+  /**
+   * Notes where the attributes stand in an {@code <!ATTLIST>} that has a line for each.
+   *
+   * @param space the whitespace in front of the first
+   */
+  void list(String lineIndent, String space) {
+    if (breaksLine(space)) {
+      vote(listIndents, lineIndent, space);
+    }
+  }
+
   private static boolean breaksLine(String space) {
     return lineBreaks(space).indexOf('\n') >= 0;
   }
@@ -98,7 +110,7 @@ final class StyleGuess {
     boolean hang = hanging > own;
     String indent = winner(indents.isEmpty() ? otherIndents : indents, Style.DEFAULT.indent());
     return new Style(indent, width(hang ? Breaks.HANGING : Breaks.OWN_LINES), hang,
-        winner(attributeIndents, indent + indent));
+        winner(attributeIndents, indent + indent), winner(listIndents, indent));
   }
 
   private int width(Breaks broken) {

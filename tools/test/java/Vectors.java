@@ -35,6 +35,8 @@ final class Vectors {
       "<", ">", "/", "#", "x", ":", ",", "[", "]", "-", "--", "?", "?>", "'", "\r", "\r\n", "\n\r", "\t", "\u0000",
       "\u0001", "\u0085", "\u2028", "\ufffe", "\ufeff", "\\u0041", "\\ud83d", "\\n", "\\b", "&lt;", "&#1;",
       "&#x41;", "&ext;", "&int;", "[ &ext ]", "# \"c\"", "/* c */", "// c\n", "//", "/*", "*/", "/**/", "*\\/", " /* c\n d */ ", "/* [ */", "// \"", "a", "!document", "?p \"d\"", "<?p", "<?p d?>", "<?", "<?xml", " <?xml version=\"1.0\"?> ", "%p", "&%p", "&ext", "x=", "p:y", " a=\"1\"", "xmlns=\"\"", "xmlns:p=\"\"",
+      "<!DOCTYPE a>", "<!DOCTYPE a [", "]>", "<!ELEMENT a ANY>", "<!ELEMENT", "<!ATTLIST a b ", " c CDATA '1'", "<!ENTITY e 'x'>", "<!ENTITY % ",
+      "%p;", "&%p;", "&e", "&lt", "&#169;", "<!", "<![", "<!-- c -->", "!doctype a [", "!entity e \"x\"", "#IMPLIED", "CDATA", "SYSTEM", "'x'", "NDATA n",
       "]]>", "<!--", "-->", "<a>", "</a>", "\u00e9", "\u4e2d", "\n\n", "\r\r ", "\n\n\"\\n\"\n", "\n\n\"\"\n\n", "\n \n /* c */", "(", ")", "|", "*"};
 
   private static PrintStream out;

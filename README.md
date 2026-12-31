@@ -29,8 +29,8 @@ list name="Winter reading" [
 It covers the whole [XML Information Set](https://www.w3.org/TR/xml-infoset/): namespaces, comments,
 processing instructions, and a DOCTYPE with its declarations.
 
-Comments are written as in C, with `/* */`, and a reader takes `//` too. Processing instructions keep
-the look they have in XML, `<?target data?>`.
+Comments are written as in C, with `/* */`, and a reader takes `//` too. Instructions, `<?target data?>`,
+a whole `<!DOCTYPE … [ … ]>` and references to entities, `&chapter2;`, stay exactly as XML writes them.
 
 This is version 0.5, an experiment, and the format can still change.
 
@@ -41,6 +41,7 @@ This is version 0.5, an experiment, and the format can still change.
 - **A diff shows what changed.** Attributes keep their order, so the edit isn't buried under a reshuffle.
 - **Open and save without noise.** After the first pass, every trip there and back gives the same bytes.
 - **Every file reads alike.** A formatted file has one form for each thing, whoever wrote it.
+- **What you know still works.** Instructions, a DOCTYPE and entities are as in XML, and can be pasted.
 
 The [grammar](spec/GRAMMAR.md#principles) has the exact rule behind each.
 

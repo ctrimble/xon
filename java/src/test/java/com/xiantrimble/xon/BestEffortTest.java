@@ -84,7 +84,7 @@ class BestEffortTest {
       "a[#\"c\nb \"d\"]~a[/*c*/b\"d\"]~closing quote",
       "a[#  why not \nb]~a[/* why not */b]~written /* text */",
       "a[#\nb]~a[/**/b]~written /* text */",
-      "!doctype a[#\"c\"]a~!doctype a[/*c*/]a~written /* text */",
+      "!doctype a[#\"c\"]a~<!DOCTYPE a[<!--c-->]>a~written /* text */",
       "a[/*x--y-*/]~a[/*x- -y- */]~XML can't",
       "a // ---\n~a/* - - - */~XML can't",
       "<?xml version=\"1.1\"?> a[/*\u0001*/]~<?xml version=\"1.1\"?>a[/*\ufffd*/]~XML can't",
@@ -101,9 +101,9 @@ class BestEffortTest {
       "a[/*c*/x=\"1\" b]~/*c*/a x=\"1\"[b]~Moved in front",
       "a[?p/*c*/\"d\"]~a[/*c*/<?p d?>]~Moved in front",
       "<?xml/*c*/version=\"1.0\"?> a~<?xml version=\"1.0\"?>/*c*/a~Moved in front",
-      "!doctype/*c*/a//d\n[]a~/*c*//* d */!doctype a a~Moved in front",
-      "!doctype a[!element a/*c*/\"ANY\"]a~!doctype a[/*c*/!element a\"ANY\"]a~Moved in front",
-      "!doctype a!doctype b[/*]*/!element b\"ANY\"]a~!doctype a a~a second doctype",
+      "!doctype/*c*/a//d\n[]a~/*c*//* d */<!DOCTYPE a>a~Moved in front",
+      "!doctype a[!element a/*c*/\"ANY\"]a~<!DOCTYPE a[<!--c--><!ELEMENT a ANY>]>a~Moved in front",
+      "!doctype a!doctype b[/*]*/!element b\"ANY\"]a~<!DOCTYPE a>a~a second DOCTYPE",
       "a[?p]~a[<?p?>]~an instruction is written <?target data?>",
       "a[?p \" x\n?>y \\\"z\\\"\"]~a[<?p x\n? >y \"z\"?>]~XML can't",
       "a[?p x=\"1\"?>b]~a[<?p x=\"1\"?>b]~an instruction is written <?target data?>",
@@ -116,7 +116,7 @@ class BestEffortTest {
       "!foo [ <?p ]?> x ] a~a~means nothing here",
       "a[<?XML x?> b]~a[b]~reserved",
       "a[<?xml version=\"1.0\"?> b]~a[b]~before everything else",
-      "!doctype a[<?xml version=\"1.0\"?> <?p?>]a~!doctype a[<?p?>]a~before everything else",
+      "!doctype a[<?xml version=\"1.0\"?> <?p?>]a~<!DOCTYPE a[<?p?>]>a~before everything else",
       "?xml version=\"1.0\" a~<?xml version=\"1.0\"?>a~written <?xml version=\"1.0\"?> in XON, not ?xml",
       "?xml version=\"1.0\"?> a~<?xml version=\"1.0\"?>a~written <?xml version=\"1.0\"?> in XON, not ?xml",
       "<?xml version=\"1.0\"\na~<?xml version=\"1.0\"?>a~is missing. Added",
@@ -125,15 +125,15 @@ class BestEffortTest {
       "<?xml version='1.0' b c?>a~<?xml version=\"1.0\"?>a~has only attributes",
       "a[<?xml version=\"1.0\" b c?>d]~a[d]~has only attributes",
       "!document version=\"1.1\" a~<?xml version=\"1.1\"?>a~written <?xml version=\"1.0\"?> in XON, not !document",
-      "!doctype a[!entity %p\"\"&%p]a~!doctype a[!entity %p\"\"%p]a~written %name in XON",
-      "!doctype a[!entity %p\"\"%p;%]a~!doctype a[!entity %p\"\"%p]a~has no ';'",
+      "!doctype a[!entity %p\"\"&%p]a~<!DOCTYPE a[<!ENTITY % p \"\">%p;]>a~written <!DOCTYPE",
+      "!doctype a[!entity %p\"\"%p;%]a~<!DOCTYPE a[<!ENTITY % p \"\">%p;]>a~written <!DOCTYPE",
       "a !document version=\"1.0\"~a~before everything else",
       "a[? b]~a[b]~right after it",
-      "a[\"x\" &amp; \"y\"]~a[\"x&y\"]~XML's way",
-      "a[&lt &gt &quot &apos]~a[\"<>\\\"'\"]~XML's way",
+      "a[\"x\" &amp; \"y\"]~a[\"x&y\"]~goes in a string in XON",
+      "a[&lt &gt &quot &apos]~a[\"<>\\\"'\"]~goes in a string in XON",
       "a[&nbsp]~a[\"&nbsp;\"]~not declared",
       "a[& b]~a[b]~right after it",
-      "!doctype a[!entity e\"x\"]a[&e]~!doctype a[!entity e\"x\"]a[\"&e;\"]~never expands",
+      "!doctype a[!entity e\"x\"]a[&e]~<!DOCTYPE a[<!ENTITY e \"x\">]>a[\"&e;\"]~never expands",
       "a{b{\"x\"}}~a[b[\"x\"]]~no curly braces",
       "{a x=\"1\" {b} {c \"t\"}}~a x=\"1\"[b c\"t\"]~no curly braces",
       "a[b, c; d]~a[b c d]~starts nothing",
@@ -142,21 +142,51 @@ class BestEffortTest {
       "a[b ! x=\"1\" ? y=\"2\"]~a[b x=\"1\" y=\"2\"]~in front of an attribute",
       // The prolog
       "/*c*/<?xml version=\"1.0\"?> a~/*c*/a~before everything else",
-      "!doctype a[!element a\"ANY\"]!doctype b[!element b\"ANY\"]a~!doctype a[!element a\"ANY\"]a~a second doctype",
+      "!doctype a[!element a\"ANY\"]!doctype b[!element b\"ANY\"]a~<!DOCTYPE a[<!ELEMENT a ANY>]>a~a second DOCTYPE",
       "a[!doctype a[!element a\"ANY\"]b]~a[b]~before the root",
       "a[!foo bar=\"1\" [b[c]] d]~a[d]~means nothing here",
       "<?xml version=\"3\" standalone=\"no\"?> a~<?xml version=\"1.0\" standalone=\"no\"?>a~version is",
       "<?xml version=\"1.0\" encoding=\"?\"?> a~<?xml version=\"1.0\"?>a~not an encoding name",
       "<?xml version=\"1.0\" foo=\"1\"?> a~<?xml version=\"1.0\"?>a~has no 'foo'",
-      "!doctype a public=\"p\" a~!doctype a a~system identifier",
+      "!doctype a public=\"p\" a~<!DOCTYPE a>a~system identifier",
       "!doctype~document~needs the root element's name",
-      "!doctype a[!element a\"(b\" !element b\"ANY\"]a~!doctype a[!element b\"ANY\"]a~is dropped",
-      "!doctype a[!attribute a b use=\"?\" !foo x!element b\"ANY\"]a~!doctype a[!element b\"ANY\"]a~is dropped",
-      "!doctype a[!entity e system=1 public=\"{\"]a[&e]~!doctype a a[\"&e;\"]~is dropped",
-      "!doctype a[!attribute a b typo=\"ID\" use=\"#IMPLIED\"]a~!doctype a a~has no 'typo'",
-      "!doctype a[\"x\" , [!element a\"ANY\"]a~!doctype a[!element a\"ANY\"]a~among the declarations",
-      "!doctype a[!element a\"ANY\" a[b]~!doctype a[!element a\"ANY\"]a[b]~missing in front of this",
-      "!doctype a[!element a\"ANY\"~!doctype a[!element a\"ANY\"]document~ends inside the doctype",
+      "!doctype a[!element a\"(b\" !element b\"ANY\"]a~<!DOCTYPE a[<!ELEMENT b ANY>]>a~is dropped",
+      "!doctype a[!attribute a b use=\"?\" !foo x!element b\"ANY\"]a~<!DOCTYPE a[<!ELEMENT b ANY>]>a~is dropped",
+      "!doctype a[!entity e system=1 public=\"{\"]a[&e]~<!DOCTYPE a>a[\"&e;\"]~is dropped",
+      "!doctype a[!attribute a b typo=\"ID\" use=\"#IMPLIED\"]a~<!DOCTYPE a>a~has no 'typo'",
+      "!doctype a[\"x\" , [!element a\"ANY\"]a~<!DOCTYPE a[<!ELEMENT a ANY>]>a~among the declarations",
+      "!doctype a[!element a\"ANY\" a[b]~<!DOCTYPE a[<!ELEMENT a ANY>]>a[b]~missing in front of this",
+      "!doctype a[!element a\"ANY\"~<!DOCTYPE a[<!ELEMENT a ANY>]>document~ends inside the DOCTYPE",
+      "<!DOCTYPE a[<!ELEMENT a ANY>]><!DOCTYPE b[<!ELEMENT b ANY>]>a~<!DOCTYPE a[<!ELEMENT a ANY>]>a~a second DOCTYPE",
+      "a[<!DOCTYPE a[<!ELEMENT a ANY>]>b]~a[b]~before the root",
+      "<!DOCTYPE a PUBLIC \"p\">a~<!DOCTYPE a>a~system identifier",
+      "<!DOCTYPE a system=\"s\" [ <!ELEMENT a ANY> ]>a~<!DOCTYPE a[<!ELEMENT a ANY>]>a~rest of the line is dropped",
+      "<!DOCTYPE~document~expected whitespace after <!DOCTYPE",
+      "<!DOCTYPE [ <!ELEMENT a ANY> ]> a~a~root element name",
+      "<!DOCTYPE a[<!ELEMENT a ANY>]a~<!DOCTYPE a[<!ELEMENT a ANY>]>a~is missing. Added",
+      "<!DOCTYPE a\na~<!DOCTYPE a>a~expected '>'",
+      "<!DOCTYPE a[<!ELEMENT a (b><!ELEMENT b ANY>]>a~<!DOCTYPE a[<!ELEMENT b ANY>]>a~is dropped",
+      "<!DOCTYPE a[<!ELEMENT a (b)\n<!ELEMENT b ANY]>a~<!DOCTYPE a[<!ELEMENT a (b)><!ELEMENT b ANY>]>a~'>' at the end of the declaration of 'a' is missing",
+      "<!DOCTYPE a[<!ATTLIST a b CDATA '1' c DATA '2'>]>a~<!DOCTYPE a[<!ATTLIST a b CDATA \"1\">]>a~is dropped",
+      "<!DOCTYPE a[<!ENTITY e \"x>\n<!ENTITY f \"y\">]>a[&e;]~<!DOCTYPE a[<!ENTITY f \"y\">]>a[\"&e;\"]~never closes. This declaration is dropped",
+      "<!DOCTYPE a[<!element a ANY>]>a~<!DOCTYPE a>a~is dropped",
+      "<!DOCTYPE a[<![INCLUDE[<!ELEMENT a ANY>]]>]>a~<!DOCTYPE a>a~is dropped",
+      "<!DOCTYPE a[<!ENTITY % p '<!ELEMENT a ANY><!ELEMENT b>'>%p;]>a~<!DOCTYPE a[<!ENTITY % p \"<!ELEMENT a ANY><!ELEMENT b>\">]>a~the reference is dropped",
+      "<!DOCTYPE a[/*c*/ //d\n]>a~<!DOCTYPE a[<!--c--><!-- d -->]>a~written <!-- text -->",
+      "<!DOCTYPE a[!element a \"ANY\" !attribute a b use=\"#IMPLIED\"]>a~<!DOCTYPE a[<!ELEMENT a ANY><!ATTLIST a b CDATA #IMPLIED>]>a~written <!ELEMENT ...> in XON",
+      "<!DOCTYPE a[<!ENTITY % p SYSTEM \"s\">&%p; %p]>a~<!DOCTYPE a[<!ENTITY % p SYSTEM \"s\">%p;%p;]>a~written %p; in XON",
+      "<!DOCTYPE a[&p; x]>a~<!DOCTYPE a>x[a]~like %name;. Dropped",
+      "<!DOCTYPE a[\"x\" [ <!ELEMENT a ANY>]>a~<!DOCTYPE a[<!ELEMENT a ANY>]>a~among the declarations",
+      "<!DOCTYPE a[<!ELEMENT a ANY> a[b]~<!DOCTYPE a[<!ELEMENT a ANY>]>a[b]~missing in front of this",
+      "<!DOCTYPE a[<!ELEMENT a ANY>~<!DOCTYPE a[<!ELEMENT a ANY>]>document~ends inside the DOCTYPE",
+      "<!--c--> a[<!-- d -->]~/*c*/a[/* d */]~written /* text */ in XON",
+      "<!DOCTYPE a SYSTEM \"s\">a[&e \"x\"]~<!DOCTYPE a SYSTEM \"s\">a[&e;\"x\"]~written &e; in XON",
+      "a[&#169;&#xA9;]~a[\"\u00a9\u00a9\"]~goes in a string in XON",
+      "<!DOCTYPE a PUBLIC \"p\" \"s>\nb=\"1\" c~<!DOCTYPE a>b[\"1\"c]~never closes. The rest of the line is dropped",
+      "<!DOCTYPE a PUBLIC \"p\" s\"[<!ELEMENT a ANY>]>a~<!DOCTYPE a[<!ELEMENT a ANY>]>a~in quotes",
+      "<!DOCTYPE a\n  SYSTEM \"s\"\n  <!ELEMENT a ANY>\n]>a~<!DOCTYPE a SYSTEM \"s\"[<!ELEMENT a ANY>]>a~the '[' in front of the declarations is missing",
+      "<!DOCTYPE a[<!ELEMENT a ANY>\n>\n/*c*/ a~<!DOCTYPE a[<!ELEMENT a ANY>]>/*c*/a~the ']' at the end of the declarations is missing",
+      "<!DOCTYPE a[<!ELEMENT a ANY>> <!ELEMENT b ANY>]>a~<!DOCTYPE a[<!ELEMENT a ANY><!ELEMENT b ANY>]>a~starts nothing",
       // Brackets
       "~document~no element",
       "\"x\"~document[\"x\"]~in front of the root",
@@ -371,7 +401,7 @@ class BestEffortTest {
   @Test
   void validStringsStayTheSame() throws Exception {
     for (String valid : List.of("a[/*\n*/ \"\"\"\n\"]", "a[<?p z\n?> \"x\"\"\n\"\"y\"b]",
-        "a[b x=\"\n\" \"\"\"\n\"]", "!doctype a[!element a\"\nANY\"!entity e\"\n\"]a[\"x\"\"\n\"]")) {
+        "a[b x=\"\n\" \"\"\"\n\"]", "<!DOCTYPE a[<!ELEMENT a\nANY><!ENTITY e \"\n\">]>a[\"x\"\"\n\"]")) {
       assertEquals(everything(valid, false), everything(valid, true));
     }
   }
@@ -479,11 +509,17 @@ class BestEffortTest {
     }
   }
 
-  static final List<String> SMALL = List.of(
-      "a x=\"1\" xmlns:p=\"u\" [\n  p:b [ \"t\\n\" em [ \"u\" ] ]\n  /*c*/ <?p d?> br\n  \"v\"\n]\n",
+  private static final String OLD_PROLOG =
       "<?xml version=\"1.0\"?>\n!doctype a system=\"s\" [\n  !element a \"(b|c)*\"\n"
           + "  !attribute a x type=\"ID\" use=\"#IMPLIED\"\n  !entity e \"t\"\n  !entity f system=\"g\"\n"
-          + "  !entity %p \"q\"\n  %p\n  !notation n public=\"m\"\n]\na [ &f ]",
+          + "  !entity %p \"\"\n  %p\n  !notation n public=\"m\"\n]\na [ &f ]";
+
+  static final List<String> SMALL = List.of(
+      "a x=\"1\" xmlns:p=\"u\" [\n  p:b [ \"t\\n\" em [ \"u\" ] ]\n  /*c*/ <?p d?> br\n  \"v\"\n]\n",
+      "<?xml version=\"1.0\"?>\n<!DOCTYPE a SYSTEM \"s\" [\n  <!ELEMENT a (b|c)*>\n"
+          + "  <!ATTLIST a\n    x ID #IMPLIED\n    y CDATA '1'>\n  <!ENTITY e \"t\">\n  <!ENTITY f SYSTEM \"g\">\n"
+          + "  <!ENTITY % p \"<!--c--><?p d?>\">\n  %p;\n  <!--c-->\n  <!NOTATION n PUBLIC \"m\">\n]>\na [ &f; ]",
+      OLD_PROLOG,
       "a[b[\"x\"c d=\"\"]\"two\nlines\"]",
       "// one\na x=\"1\" [ // \"two\" [\n  /* thr*\\/ee\n */ b /*\"*/ \"t\" // ] *\\/\n]\n/**/");
 

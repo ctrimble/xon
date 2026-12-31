@@ -10,15 +10,16 @@
  *   text         { kind, value }                 without its quotes and escapes
  *   comment      { kind, value }
  *   instruction  { kind, target, value }
- *   reference    { kind, name, value }           with a value where it is read as text instead
+ *   reference    { kind, name, value, calls }    with a value where it is read as text instead
  *   properties   { kind, attributes, values }    of <?xml: version, encoding, standalone
- *   doctype      { kind, name, attributes, values, children, open, close }
- *   declaration  { kind, keyword, names, attributes, values, value }
+ *   doctype      { kind, name, values, children, open, close }   values: public and system identifier
+ *   declaration  { kind, keyword, names, calls }
  *
  * Every node has start, end and parent. `open` and `close` are where the brackets are, or -1. A name
  * is { text, prefix, local, start, end }, and an attribute { name, value, start, end, valueStart,
  * type, binding, declares, specified }. A binding is what a prefix means: { prefix, uri, element,
- * attribute, outer }.
+ * attribute, outer }. `calls` are the SAX events that a declaration or a parameter entity stands for:
+ * [name, ...arguments].
  *
  * In a repaired document, text in front of the root that belongs in it has "early" set, and a comment
  * from inside an element's start, which goes in front of it, has "moved". An element without a name is

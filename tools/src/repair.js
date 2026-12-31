@@ -5,7 +5,7 @@
  * makes the small repairs, and calls on this.
  */
 import { isSpace } from './chars.js';
-import { isComment, isParameter, lineEnd, nameEnd, ncNameEnd, skipSpace, spansLines } from './ahead.js';
+import { isComment, isParameter, lineEnd, nameEnd, ncNameEnd, referenceEnd, skipSpace, spansLines } from './ahead.js';
 
 /** How far to read ahead when it isn't clear where a string ends. */
 const READ_AHEAD = 65536;
@@ -102,6 +102,8 @@ export class Quotes {
     this.mistakeAhead = -1;
     /** Whether the strings asked about are in the doctype. */
     this.inDoctype = false;
+    /** Whether they are in the <?xml ?>, whose end can touch a closing quote. */
+    this.inProperties = false;
   }
 
   /**
@@ -110,7 +112,8 @@ export class Quotes {
    */
   end(start, kind, broken) {
     const close = closing(this.text, start);
-    if (close >= 0 && (close < this.clean || !this.isDoubtful(start, close))) {
+    if (close >= 0 && (close < this.clean || !this.isDoubtful(start, close)
+      || this.inProperties && this.text.startsWith('?>', close + 1) && !spansLines(this.text, start, close))) {
       return { end: close, closed: true };
     }
     if (close >= 0 && !broken && start > this.mistakeAhead) {
@@ -196,16 +199,20 @@ export class Quotes {
           i = name;
         }
         attributesMayFollow = true;
-      } else if (c === '&' || c === '!') {
-        const at = toDoubt && c === '&' && text[i + 1] === '%' ? i + 2 : i + 1;
-        const end = ncNameEnd(text, at);
-        i = end > at ? end : -1;
-        attributesMayFollow = c === '!';
+      } else if (c === '&') {
+        i = referenceEnd(text, i, toDoubt);
+        attributesMayFollow = false;
         afterValue = false;
-        declaration = c === '!';
-        prolog ||= declaration;
+        declaration = false;
+      } else if (c === '!') { // As the prolog was before version 0.5.
+        const end = ncNameEnd(text, i + 1);
+        i = toDoubt && end > i + 1 ? end : -1;
+        attributesMayFollow = true;
+        afterValue = false;
+        declaration = true;
+        prolog = true;
       } else if (c === '%') {
-        i = prolog && isParameter(text, i) ? ncNameEnd(text, i + 1) : -1;
+        i = prolog && isParameter(text, i) ? referenceEnd(text, i, toDoubt) : -1;
         afterValue = false;
       } else if (attributesMayFollow && text.startsWith('?>', i)) { // The end of <?xml.
         i += 2;
@@ -236,7 +243,9 @@ export class Quotes {
           if (!toDoubt) i = -1;
           else i = text[value] === '"' ? stringEnd(value) : lineEnd(text, i);
         } else if (c === '<') {
-          i = this.ahead.instructionEnd(i);
+          i = text.startsWith('<!DOCTYPE', i) ? this.ahead.doctypeEnd(i)
+            : toDoubt && text.startsWith('<!--', i) ? this.ahead.xmlCommentEnd(i)
+              : this.ahead.instructionEnd(i);
         } else {
           i = -1;
         }

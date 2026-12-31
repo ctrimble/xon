@@ -57,13 +57,14 @@ class XonParser {
 
   static final int END = -1;
 
-  static final String OLD_PARAMETER =
-      "a reference to a parameter entity is written %name in XON, not &%name";
-
   static final Set<String> PROPERTIES = Set.of("version", "encoding", "standalone");
   static final String MISPLACED_XML = "<?xml goes before everything else, and only once";
   static final String OLD_XML =
       "the XML declaration is written <?xml version=\"1.0\"?> in XON, not ";
+  static final String OLD_DOCTYPE =
+      "a DOCTYPE is written <!DOCTYPE ...> in XON, as in XML, not !doctype";
+  static final String XML_COMMENT = "a comment is written /* text */ in XON, not <!-- text -->."
+      + " Only a DOCTYPE has those";
   static final String OLD_INSTRUCTION =
       "an instruction is written <?target data?> in XON, not ?target \"data\"";
 
@@ -109,11 +110,9 @@ class XonParser {
   boolean standalone;
   boolean seenRoot;
   boolean seenDoctype;
-  boolean inDoctype;
-  private String doctypeIndent;
+  final DoctypeReader doctype;
+  String doctypeIndent;
   boolean undeclaredEntitiesAllowed;
-  final Set<String> internalEntities = new HashSet<>();
-  final Set<String> externalEntities = new HashSet<>();
   final Map<String, Map<String, Declared>> attributeTypes = new HashMap<>();
 
   XonParser(Reader in, InputSource source, StyleGuess evidence, Output out) {
@@ -124,8 +123,13 @@ class XonParser {
     lexical = out.lexical() != null ? out.lexical() : NOTHING;
     declarations = out.declarations() != null ? out.declarations() : NOTHING;
     dtd = out.dtd() != null ? out.dtd() : NOTHING;
+    doctype = doctypeReader();
     locator.setPublicId(source.getPublicId());
     locator.setSystemId(source.getSystemId());
+  }
+
+  DoctypeReader doctypeReader() {
+    return new DoctypeReader(this);
   }
 
   void document() throws IOException, SAXException {
@@ -188,7 +192,7 @@ class XonParser {
   boolean item() throws IOException, SAXException {
     gap();
     int c = peek();
-    if (nextElement != null || c == '!' || c == '&' || atComment() || atInstruction()
+    if (nextElement != null || c == '&' || atComment() || atInstruction() || starts("<!DOCTYPE")
         || XmlChars.isNameStart(peekCodePoint())) {
       if (evidence != null && !open.isEmpty()) {
         evidence.child(open.element().indent(), space, open.element().startsLine());
@@ -205,6 +209,12 @@ class XonParser {
     }
     if (c == '?') {
       throw oldInstruction();
+    }
+    if (c == '!') {
+      throw oldMarkup();
+    }
+    if (starts("<!--")) {
+      throw error(XML_COMMENT);
     }
     if (c == '=') {
       throw error("expected a node but found '='. Attributes go right after their element's"
@@ -254,8 +264,13 @@ class XonParser {
     }
     switch (c) {
       case '/' -> comment();
-      case '<' -> instruction();
-      case '!' -> prolog();
+      case '<' -> {
+        if (atInstruction()) {
+          instruction();
+        } else {
+          doctype();
+        }
+      }
       case '&' -> entity();
       default -> element();
     }
@@ -424,6 +439,19 @@ class XonParser {
     return at(ahead) == '<' && at(ahead + 1) == '?';
   }
 
+  boolean starts(String s) throws IOException {
+    return starts(0, s);
+  }
+
+  boolean starts(int ahead, String s) throws IOException {
+    for (int i = 0; i < s.length(); i++) {
+      if (at(ahead + i) != s.charAt(i)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   boolean isInstructionEnd(int ahead) throws IOException {
     return at(ahead) == '?' && at(ahead + 1) == '>';
   }
@@ -455,7 +483,7 @@ class XonParser {
   }
 
   /** The mistake of writing an instruction as before version 0.5, with only a question mark. */
-  private SAXParseException oldInstruction() throws IOException, SAXException {
+  final SAXParseException oldInstruction() throws IOException, SAXException {
     return error(isXml(1) ? OLD_XML + "?xml" : OLD_INSTRUCTION);
   }
 
@@ -465,60 +493,102 @@ class XonParser {
         && at(ahead) == 'x' && at(ahead + 1) == 'm' && at(ahead + 2) == 'l';
   }
 
-  void entity() throws IOException, SAXException {
-    boolean parameter = peek() == '%';
-    next();
-    if (inDoctype && !parameter && peek() == '%') {
-      throw error(OLD_PARAMETER);
+  /** The mistake of writing the prolog as before version 0.5, with only an exclamation mark. */
+  private SAXParseException oldMarkup() throws IOException, SAXException {
+    StringBuilder keyword = new StringBuilder();
+    for (int i = 1; i < ncNameEnd(1); i++) {
+      keyword.append((char) at(i));
     }
-    String name = (parameter ? "%" : "") + ncName("an entity name");
-    locate();
-    if (inDoctype) {
-      if (!parameter) {
-        throw error("a reference among the declarations is to a parameter entity, like %name");
+    return error(switch (keyword.toString()) {
+      case "document" -> OLD_XML + "!document";
+      case "doctype" -> OLD_DOCTYPE;
+      default -> "expected an element but found '!'";
+    });
+  }
+
+  /** A reference to a character: how it is written, what it stands for and how long it is. */
+  record CharacterReference(String written, String value, int length) {}
+
+  /**
+   * The reference to a character that is here, or null. {@code &lt;} and four more are such references
+   * too, whatever a DOCTYPE says of them.
+   */
+  final CharacterReference characterReference() throws IOException {
+    if (at(1) != '#') {
+      StringBuilder name = new StringBuilder();
+      for (int i = 1; i < ncNameEnd(1); i++) {
+        name.append((char) at(i));
       }
-      undeclaredEntitiesAllowed = !standalone;
-    } else if (open.isEmpty()) {
-      throw error("an entity reference is only allowed inside an element");
-    } else if (internalEntities.contains(name)) {
-      throw error("the entity '" + name + "' has text of its own, and this format never expands"
-          + " entities. Write the text instead");
-    } else if (!externalEntities.contains(name) && !undeclaredEntitiesAllowed) {
-      throw error("the entity '" + name + "' is not declared");
+      String value = XmlChars.PREDEFINED.get(name.toString());
+      int end = name.length() + 1;
+      return value == null ? null : new CharacterReference(
+          "&" + name + ";", value, at(end) == ';' ? end + 1 : end);
     }
+    int radix = at(2) == 'x' ? 16 : 10;
+    int start = radix == 16 ? 3 : 2;
+    int end = start;
+    int c = 0;
+    StringBuilder written = new StringBuilder(radix == 16 ? "&#x" : "&#");
+    for (; at(end) < 0x80 && Character.digit(at(end), radix) >= 0; end++) {
+      c = Math.min(c * radix + Character.digit(at(end), radix), 0x110000);
+      written.append((char) at(end));
+    }
+    return end == start || at(end) != ';' || !XmlChars.isChar(c, xml11) ? null
+        : new CharacterReference(written.append(';').toString(), Character.toString(c), end + 1);
+  }
+
+  static String characterProblem(CharacterReference reference) {
+    return reference.written() + " stands for a character, which goes in a string in XON: "
+        + XonWriter.quoted(reference.value(), true);
+  }
+
+  /** Reads a reference to an entity in another file. */
+  void entity() throws IOException, SAXException {
+    CharacterReference character = characterReference();
+    if (character != null) {
+      throw error(characterProblem(character));
+    }
+    next();
+    String name = ncName("an entity name");
+    if (open.isEmpty()) {
+      throw error("an entity reference is only allowed inside an element");
+    }
+    if (peek() != ';') {
+      throw error("a reference to an entity is written &" + name + "; in XON, with the ';'");
+    }
+    next();
+    String problem = entityProblem(name);
+    if (problem != null) {
+      throw error(problem);
+    }
+    locate();
     sendEntity(name);
   }
 
-  void prolog() throws IOException, SAXException {
-    doctypeIndent = lineIndent.toString();
-    next();
-    String keyword = ncName("'doctype'");
-    if (!keyword.equals("doctype")) {
-      throw error(keyword.equals("document")
-          ? OLD_XML + "!document" : "expected '!doctype' but found '!" + keyword + "'");
+  /** Says why nothing here can refer to the entity, or returns null when it can. */
+  final String entityProblem(String name) {
+    DoctypeReader.Entity declared = doctype.entities.get(name);
+    if (declared == null) {
+      return undeclaredEntitiesAllowed ? null : "the entity '" + name + "' is not declared";
     }
+    return declared.text() != null ? "the entity '" + name + "' has text of its own, and this format"
+        + " never expands entities. Write the text instead"
+        : declared.unparsed() ? "the entity '" + name + "' isn't text, so nothing can refer to it here"
+            : null;
+  }
+
+  void doctype() throws IOException, SAXException {
     if (seenDoctype || seenRoot) {
-      throw error(seenRoot ? "the doctype goes before the root element" : "a second doctype");
+      throw error(seenRoot ? "the DOCTYPE goes before the root element" : "a second DOCTYPE");
     }
     seenDoctype = true;
-    inside();
-    String name = qName("the doctype's root element name");
-    Map<String, String> ids = options("a doctype", Set.of("public", "system"));
-    reject(XmlChars.externalIdProblem(ids.get("public"), ids.get("system"), false, xml11));
-    undeclaredEntitiesAllowed = ids.containsKey("system") && !standalone;
-    boolean block = opensBlock();
-    lexical.startDTD(name, ids.get("public"), ids.get("system"));
-    if (block) {
-      inDoctype = true;
-      declarations();
-      inDoctype = false;
-    }
-    lexical.endDTD();
+    doctypeIndent = lineBlank ? lineIndent.toString() : "";
+    doctype.doctype();
   }
 
   /** Reads what follows {@code <?xml}, which is attributes as in an element. */
   private void documentProperties() throws IOException, SAXException {
-    if (!first || inDoctype) {
+    if (!first || doctype.inSubset) {
       throw error(MISPLACED_XML);
     }
     Map<String, String> o = options("<?xml", PROPERTIES);
@@ -537,124 +607,6 @@ class XonParser {
     if (!o.isEmpty()) {
       content.declaration(o.get("version"), o.get("encoding"), o.get("standalone"));
     }
-  }
-
-  void declarations() throws IOException, SAXException {
-    while (true) {
-      gap();
-      if (evidence != null && peek() != ']') {
-        evidence.child(doctypeIndent, space, false);
-      }
-      if (nextElement != null) {
-        throw error("a doctype holds declarations, comments, processing instructions and"
-            + " parameter entity references, not '" + nextElement.qName() + "'");
-      }
-      switch (peek()) {
-        case '/' -> {
-          if (!atComment()) {
-            throw error("expected a declaration or ']' in the doctype but found '/'");
-          }
-          comment();
-        }
-        case '#' -> throw error("a comment is written /* text */ in XON, not with a '#'");
-        case '?' -> throw oldInstruction();
-        case '<' -> {
-          if (!atInstruction()) {
-            throw error("expected a declaration or ']' in the doctype but found '<'");
-          }
-          instruction();
-        }
-        case '%', '&' -> entity();
-        case '!' -> declaration();
-        case ']' -> {
-          next();
-          locate();
-          return;
-        }
-        default -> throw error("expected a declaration or ']' in the doctype but found "
-            + show(peek()));
-      }
-    }
-  }
-
-  void declaration() throws IOException, SAXException {
-    next();
-    String keyword = ncName("a declaration");
-    inside();
-    switch (keyword) {
-      case "element" -> {
-        String name = qName("an element name");
-        inside();
-        String written = value();
-        String model = DtdSyntax.compact(written);
-        reject(DtdSyntax.contentModelProblem(model));
-        reject(DtdSyntax.spacingProblem(written));
-        declarations.elementDecl(name, model);
-      }
-      case "attribute" -> {
-        String element = qName("an element name");
-        inside();
-        String name = qName("an attribute name");
-        Map<String, String> o =
-            options("an attribute declaration", Set.of("type", "use", "default"));
-        String written = o.getOrDefault("type", "CDATA");
-        String type = DtdSyntax.compact(written);
-        reject(DtdSyntax.attributeProblem(type, o.get("use"), o.get("default")));
-        reject(DtdSyntax.spacingProblem(written));
-        String value = o.get("default") == null
-            ? null : DtdSyntax.normalize(type, o.get("default"));
-        attributeTypes.computeIfAbsent(element, e -> new LinkedHashMap<>()).putIfAbsent(
-            name, new Declared(DtdSyntax.reportedType(type), value));
-        declarations.attributeDecl(element, name, type, o.get("use"), value);
-      }
-      case "entity" -> entityDeclaration();
-      case "notation" -> {
-        String name = ncName("a notation name");
-        Map<String, String> ids = options("a notation", Set.of("public", "system"));
-        reject(XmlChars.externalIdProblem(ids.get("public"), ids.get("system"), true, xml11));
-        dtd.notationDecl(name, ids.get("public"), ids.get("system"));
-      }
-      default -> throw error("a declaration is !element, !attribute, !entity or !notation,"
-          + " not '!" + keyword + "'");
-    }
-  }
-
-  void entityDeclaration() throws IOException, SAXException {
-    String name = entityName();
-    inside();
-    if (peek() == '"') {
-      String value = value();
-      if (!externalEntities.contains(name)) {
-        internalEntities.add(name);
-      }
-      declarations.internalEntityDecl(name, value);
-      return;
-    }
-    Map<String, String> o = options("an entity", Set.of("public", "system", "notation"));
-    if (!o.containsKey("system")) {
-      throw error("the entity '" + name + "' needs its text or a system identifier");
-    }
-    reject(XmlChars.externalIdProblem(o.get("public"), o.get("system"), false, xml11));
-    String notation = o.get("notation");
-    if (notation == null) {
-      if (!internalEntities.contains(name)) {
-        externalEntities.add(name);
-      }
-      declarations.externalEntityDecl(name, o.get("public"), o.get("system"));
-    } else if (name.startsWith("%") || !XmlChars.isNcName(notation)) {
-      throw error("'" + notation + "' can't be the notation of '" + name + "'");
-    } else {
-      dtd.unparsedEntityDecl(name, o.get("public"), o.get("system"), notation);
-    }
-  }
-
-  /** A parameter entity's name starts with %, as SAX spells it. */
-  String entityName() throws IOException, SAXException {
-    if (peek() != '%') {
-      return ncName("an entity name");
-    }
-    next();
-    return '%' + ncName("an entity name");
   }
 
   Map<String, String> options(String what, Set<String> allowed)

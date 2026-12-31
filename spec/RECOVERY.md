@@ -19,7 +19,7 @@ what it was meant to be, it is kept as something else before it is dropped.
 
 A quote that is missing turns the rest of the file inside out, so this comes first. A string is
 *doubtful* if it holds a line break, if something other than whitespace, `[` or `]` touches its
-closing quote, or if it never closes.
+closing quote, or if it never closes. The `?>` of `<?xml ?>` may touch one.
 
 **Does the string stand?** Until the first repair, the file may still be valid. So for a doubtful
 string, read on from its closing quote, looking only at which token follows which. If nothing is wrong
@@ -50,7 +50,8 @@ can be an attribute, a string after `=`, whitespace between a value and a name o
 instruction that never closes, and no character that starts nothing. A comment or an instruction counts
 as one token, whatever is in it, and after it comes no `[` and no attribute. A `?>` is fine where an
 attribute could be, as the end of `<?xml`. When comparing places, a value without quotes is fine, and so
-are a `#`, a `?target` and a `&%name`, with what they are read as in section 2.
+are a `#`, a `?target`, a `!doctype` and a `&name` without its `;`, with what they are read as in sections 2
+and 3. A DOCTYPE counts as one token too, up to its end by rule 3.
 Escapes, namespaces and the balance of brackets don't count.
 
 ## 2. Small mistakes
@@ -76,7 +77,7 @@ Each of these is settled where it stands.
 | `p:` with no name after it | `p` |
 | `# "text"`, as comments were before version 0.4 | `/*text*/` |
 | Any other `#` | The rest of the line is a comment, as after `//` |
-| Comment inside an element's start, or inside a declaration or `<?xml ?>` | It goes in front, in its order. See below |
+| Comment inside an element's start or `<?xml ?>` | It goes in front, in its order. See below |
 | `/*` that never closes | If a `[`, `]` or `=` comes after it, the rest of its line is the comment, less any brackets at its end as in place 2 for strings. Otherwise the file was cut off inside it, and the rest of the file is. Either way its text gets one space on each side, as after `//` |
 | `--` in a comment, or `-` at its end | `- -`, and a space at the end |
 | `?target "data"`, as instructions were before version 0.5 | `<?target data?>`. Without a string, `<?target?>` |
@@ -86,10 +87,10 @@ Each of these is settled where it stands.
 | `<?target/data?>`, no whitespace after the target | Read as if it were there |
 | `<?` with no name after it | Dropped, up to its `?>` if it has one |
 | Target `XML`, or `xml` in another mix of capitals | Dropped |
-| `&%name` in a DOCTYPE, as before version 0.5 | `%name` |
-| `&amp`, `&lt`, `&gt`, `&quot`, `&apos` | The character, as text |
-| Any other `&name` that isn't declared, or that stands for text | The text `&name;`. If its declaration was dropped, that isn't reported again |
-| `;` after a reference | Dropped |
+| `<!-- text -->` outside the DOCTYPE | `/*text*/`. If it never closes, as for `/*` |
+| `&name`, as references were before version 0.5 | `&name;` |
+| `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` or `&#…;` between nodes | The character, as text |
+| Any other `&name;` that isn't declared, or that stands for text | The text `&name;`. If its declaration was dropped, that isn't reported again |
 | `{` after a name or an attribute | `[` |
 | `}` | `]` |
 | Any other `{`, and any other character that starts nothing, such as `,` | Dropped. Characters like that side by side are one mistake |
@@ -106,12 +107,10 @@ the element hasn't been sent yet, and the comments go out first.
 - `p // why` with a `[` on the next line becomes `/* why */ p [`.
 - `a [ /* why */ x="1" b ]` becomes `/* why */ a x="1" [ b ]`, since the attribute belongs to `a`.
 - `a /* why */ b` is valid. The comment is between two elements.
-- In `!doctype` or a declaration, the comment goes in front of that. In `<?xml ?>` it goes after, since
-  nothing can be in front.
+- In `<?xml ?>` it goes after, since nothing can be in front.
 
-A comment also counts as inside where a value has to come, after an attribute's `=`, and where a
-declaration or a `!doctype` still needs a name or a string, whatever comes instead. After an old
-`?target` it does only if a string follows. Any other comment stays where it is.
+A comment also counts as inside where a value has to come, after an attribute's `=`, whatever comes
+instead. After an old `?target` it does only if a string follows. Any other comment stays where it is.
 
 ## 3. The prolog
 
@@ -121,13 +120,40 @@ declaration or a `!doctype` still needs a name or a string, whatever comes inste
 | `!document` or `?xml`, as before version 0.5 | Read as `<?xml`. It needs no `?>` |
 | `<?xml` without its `?>` | Added after the last attribute |
 | Anything else between the attributes of `<?xml` and a `?>` on the same line | Dropped |
-| Second `!doctype`, or one after the root | Dropped, with all it holds. It declares nothing |
-| Unknown `!word` | Dropped, with the names, attributes and strings after it on its line, and a block if one follows |
 | Property of `<?xml ?>` that isn't allowed | Dropped. `version="1.0"` is added if the others need one |
-| Identifiers that XML can't hold on a `!doctype` | Dropped |
-| Declaration that is wrong in any way | Dropped, with the names, attributes and strings that are left on its line. The DOCTYPE goes on |
+| Unknown `!word` | Dropped, with the names, attributes and strings after it on its line, and a block if one follows |
+
+### The DOCTYPE
+
+A mistake in a declaration drops that declaration and no more. So the first thing to know is where it
+ends: at the first `>` outside quotes, or in front of a `<`, of a `]` with a `>` behind it, or of the end
+of the line where the file ends, if one of those comes first. A quote that has its partner only on a later
+line, right in front of more text, doesn't count as one.
+
+| Mistake | Repair |
+|---|---|
+| Second `<!DOCTYPE`, or one after the root's start | Dropped, with all it holds. It declares nothing |
+| No name after `<!DOCTYPE` | Dropped, with all it holds |
+| Anything else wrong between the name and the `[` or `>` | The rest of the line up to there is dropped, identifiers included |
+| Declaration where the `[` or `>` should be | A `[` is added |
+| `>` with no declaration, comment, `%name;` or `]` after it | A `]` is added |
+| Declaration that is wrong in any way | Dropped. In an `<!ATTLIST`, the attributes in front of the mistake stay |
+| Declaration without its `>`, right otherwise | Added |
+| `/* text */`, `// text` or a `#` between the declarations | `<!--text-->`, with the text it would have elsewhere |
+| `%name` or `&%name` | `%name;` |
+| `%name;` whose text has a mistake in it | The reference is dropped |
+| `&name;` among the declarations | Dropped |
 | Text or a stray character among the declarations | Dropped |
 | Name among the declarations, or the end of the file | The DOCTYPE ended before it |
+| No `>` after the `]` | Added |
+
+Before version 0.5, a DOCTYPE was written `!doctype name public="…" system="…" [ … ]`, with
+`!element name "model"`, `!attribute element name type="…" use="…" default="…"`,
+`!entity name "text"` or `!entity name public="…" system="…" notation="…"`, and
+`!notation name public="…" system="…"` in it. All of that is read as what it was. A whole old DOCTYPE is
+one mistake, and so is each old declaration in a new one. In one that is wrong itself, the names,
+attributes and strings that are left on its line are dropped with it. Identifiers that XML can't hold on
+a `!doctype` are dropped.
 
 ## 4. Brackets
 
@@ -200,10 +226,11 @@ it, and the message says where it was added:
 - a value without quotes, or none: the attribute's name
 - missing whitespace: what it is missing in front of
 - a comment in the wrong place, or a comment or an instruction that never closes: where it opens
-- a missing `?>` of `<?xml`: where it was added
+- a missing `?>` of `<?xml`, or `>` of the DOCTYPE: where it was added
+- anything wrong in a declaration: where the declaration opens. The message says what it was
 
 ## Examples
 
-[broken.jsonl](../java/samples/broken.jsonl) has about 500 broken documents, one to a line, with the
+[broken.jsonl](../java/samples/broken.jsonl) has about 440 broken documents, one to a line, with the
 document that the Java reader makes of each and the places it reports. The test class `Recovery` writes
 such files, with thousands of cases, for comparing another reader with this one.

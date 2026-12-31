@@ -43,6 +43,8 @@ public final class XonWriter extends SaxSerializer {
     final boolean startsLine;
     /** Whether the attributes have lines of their own, so that the children need them too. */
     final boolean wrapped;
+    /** What the node ends with, if it has children. */
+    String end = "]";
     boolean hasChildren;
     /** Whether the last child ended without a bracket, so that text needs a line of its own. */
     boolean afterBareNode;
@@ -72,6 +74,11 @@ public final class XonWriter extends SaxSerializer {
   /** Whether a blank line came after the last node, or after the last text that waits. */
   private boolean blankLine;
   private boolean blankLineBeforeText;
+  private boolean inDoctype;
+  /** The element whose {@code <!ATTLIST>} is still open, and how its line is indented. */
+  private String attributesOf;
+  private String attributesIndent;
+  private String firstAttribute;
 
   public XonWriter(Writer out, Layout layout) {
     this.out = new LineWriter(out);
@@ -84,8 +91,11 @@ public final class XonWriter extends SaxSerializer {
   }
 
   @Override
-  void blankLine() {
-    blankLine = !minified;
+  void blankLine() throws SAXException {
+    if (!minified) {
+      run(this::endAttributes);
+      blankLine = true;
+    }
   }
 
   @Override
@@ -113,6 +123,7 @@ public final class XonWriter extends SaxSerializer {
       }
     } else if (!minified && XmlChars.isWhitespace(gap)) {
       flushText(false);
+      run(this::endAttributes);
       reportedGap = gap;
     }
   }
@@ -162,7 +173,8 @@ public final class XonWriter extends SaxSerializer {
   @Override
   void writeComment(String text) throws IOException {
     beginChild(Child.NODE, Token.OTHER);
-    out.write("/*" + STAR_SLASH.matcher(text).replaceAll("*$1\\\\/") + "*/");
+    out.write(inDoctype ? "<!--" + text + "-->"
+        : "/*" + STAR_SLASH.matcher(text).replaceAll("*$1\\\\/") + "*/");
     last = Token.OTHER;
     ended(true);
   }
@@ -177,52 +189,82 @@ public final class XonWriter extends SaxSerializer {
   @Override
   void writeEntity(String name) throws IOException {
     beginChild(name.startsWith("%") ? Child.NODE : Child.REFERENCE, Token.OTHER);
-    out.write(name.startsWith("%") ? name : "&" + name);
-    last = Token.NAME;
+    out.write((name.startsWith("%") ? name : "&" + name) + ';');
+    last = Token.OTHER;
   }
 
   @Override
   void writeDoctypeStart(String name, String publicId, String systemId) throws IOException {
     beginChild(Child.NODE, Token.OTHER);
-    open.push(start("!doctype " + name, options("public", publicId, "system", systemId), false));
+    Node node =
+        start("<!DOCTYPE " + name + DtdMarkup.externalId(publicId, systemId), List.of(), false);
+    node.end = "]>";
+    open.push(node);
+    inDoctype = true;
   }
 
   @Override
   void writeDoctypeEnd() throws IOException {
-    close(open.pop());
+    endAttributes();
+    Node node = open.pop();
+    close(node);
+    if (!node.hasChildren) {
+      out.write('>');
+    }
+    last = Token.OTHER;
+    inDoctype = false;
   }
 
   @Override
   void writeElementDeclaration(String name, String model) throws IOException {
-    leaf("!element " + name, quoted(model, true));
+    declaration(DtdMarkup.element(name, model));
   }
 
+  /**
+   * The attributes of one element that come one after the other share a declaration, with a line for
+   * each if there are more than one. The first waits until it is clear which it is.
+   */
   @Override
   void writeAttributeDeclaration(
       String element, String name, String type, String use, String value) throws IOException {
-    declaration("!attribute " + element + ' ' + name,
-        options("type", type, "use", use, "default", value));
+    String attribute = DtdMarkup.attribute(name, type, use, value, this::refers);
+    if (!element.equals(attributesOf)) {
+      declaration("<!ATTLIST " + element);
+      attributesOf = element;
+      attributesIndent = out.indent();
+      firstAttribute = attribute;
+      return;
+    }
+    String between = minified ? " " : '\n' + attributesIndent + style().listIndent();
+    if (firstAttribute != null) {
+      out.write(between + firstAttribute);
+      firstAttribute = null;
+    }
+    out.write(between + attribute);
+  }
+
+  private void endAttributes() throws IOException {
+    if (attributesOf != null) {
+      out.write((firstAttribute == null ? "" : ' ' + firstAttribute) + '>');
+      attributesOf = null;
+    }
   }
 
   @Override
   void writeEntityDeclaration(String name, String value, String publicId, String systemId,
       String notation) throws IOException {
-    if (value != null) {
-      leaf("!entity " + name, quoted(value, true));
-    } else {
-      declaration("!entity " + name,
-          options("public", publicId, "system", systemId, "notation", notation));
-    }
+    declaration(DtdMarkup.entity(name, value, publicId, systemId, notation, this::refers));
   }
 
   @Override
   void writeNotation(String name, String publicId, String systemId) throws IOException {
-    declaration("!notation " + name, options("public", publicId, "system", systemId));
+    declaration(DtdMarkup.notation(name, publicId, systemId));
   }
 
-  private void declaration(String name, List<Attribute> options) throws IOException {
+  private void declaration(String markup) throws IOException {
     beginChild(Child.NODE, Token.OTHER);
-    start(name, options, false);
+    out.write(markup);
+    last = Token.OTHER;
     ended(true);
   }
 
@@ -234,13 +276,6 @@ public final class XonWriter extends SaxSerializer {
       }
     }
     return present;
-  }
-
-  private void leaf(String name, String value) throws IOException {
-    beginChild(Child.NODE, Token.OTHER);
-    out.write(minified ? name + value : name + ' ' + value);
-    last = Token.VALUE;
-    ended(true);
   }
 
   /** Notes how the node ended that its parent has to put something after. */
@@ -278,7 +313,7 @@ public final class XonWriter extends SaxSerializer {
           || node.startsLine && node.lastGap != null && node.lastGap.indexOf('\n') >= 0
           ? '\n' + node.indent : " ";
       out.write(gap(minified ? "" : own));
-      out.write(']');
+      out.write(node.end);
       last = Token.OTHER;
     } else {
       reportedGap = null; // It was inside an empty pair of brackets, which isn't written.
@@ -290,6 +325,7 @@ public final class XonWriter extends SaxSerializer {
 
   /** Writes the space in front of a child, and the bracket before the first. */
   private void beginChild(Child child, Token token) throws IOException {
+    endAttributes();
     Node parent = open.peek();
     boolean afterBlankLine = afterBlankLine(child);
     if (parent == null) {

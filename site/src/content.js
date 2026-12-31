@@ -56,7 +56,7 @@ export const EXAMPLES = [
   },
   {
     id: 'doctype', file: 'handbook.xml', tab: 'DTD', title: 'A document with a DTD',
-    says: 'Element rules, a photo that isn’t XML, a chapter that lives in another file. Few people miss writing these, but they are information, so XON has a place for each. It also spells out ATTLIST and NDATA, so this one comes out a little longer than the XML.',
+    says: 'Element rules, a photo that isn’t XML, a chapter that lives in another file. Few people miss writing these, but they are information, so XON keeps each one, exactly as XML writes it. Another form would be one more thing to know, and no shorter.',
   },
   {
     id: 'android', file: 'android-layout.xml', tab: 'Android screen', title: 'An Android layout',

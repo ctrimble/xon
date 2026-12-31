@@ -206,10 +206,22 @@ footer{max-width:1400px;margin:auto;padding:0 max(16px,2.5vw) 32px;color:var(--s
     ['out', /"(?:[^"\\]|\\[^])*"?/y, 's'],
     ['out', /<\?xml(?=[\s?])/y, 'em', 'xml'],
     ['out', /<\?[^]*?(?:\?>|$)/y, 'em'],
-    ['out', /[&%][^\s"[\]=/?!&%<]*/y, 'i'],
+    ['out', /<!DOCTYPE/y, 'b', 'doctype'],
+    ['out', /&[^\s;"[\]=/?!&%<]+;/y, 'i'],
+    ['doctype', /\[/y, 'b', 'subset'],
+    ['doctype', />/y, 'b', 'out'],
+    ['subset', /<!--[^]*?(?:-->|$)|<\?[^]*?(?:\?>|$)/y, 'em'],
+    ['subset', /\]/y, 'b', 'doctype'],
+    ['subset', /<![A-Z]*|>/y, 'b'],
+    ['subset', /[^\s"'<>\]]+/y, 'i'],
+    ['doctype', /[^\s"'>[]+/y, 'i'],
+    ...['doctype', 'subset'].flatMap((mode) => [
+      [mode, /"[^"]*"?|'[^']*'?/y, 'u'],
+      [mode, /\s+/y, null],
+    ]),
     ['out', /=/y, null, 'value'],
     ['out', /[^\s"[\]=/?!&<]+(?=\s*=)/y, 'i'],
-    ['out', /[[\]]|!?[^\s"[\]=/?!&<]+/y, 'b'],
+    ['out', /[[\]]|[^\s"[\]=/?!&<]+/y, 'b'],
   ];
 
   function paint(side) {
@@ -622,8 +634,8 @@ footer{max-width:1400px;margin:auto;padding:0 max(16px,2.5vw) 32px;color:var(--s
       $('minified').checked = was.minified;
       $('sample').value = SAMPLES.some((s) => s.title === was.sample) ? was.sample : '';
       $('width-label').hidden = was.attributes !== 'width';
-      // A sample kept from before version 0.5 still has comments after a #, or instructions after a ?.
-      const old = was.source === 'xon' && /^\s*(?:# "|\?|!document\b)/m.test(was.text)
+      // A sample kept from before version 0.5 still has comments after a #, instructions after a ? or a !doctype.
+      const old = was.source === 'xon' && /^\s*(?:# "|\?|!doc(?:ument|type)\b)/m.test(was.text)
         && SAMPLES.find((s) => s.title === was.sample);
       if (old) load(old.side, old.text);
       else load(was.source === 'xon' ? 'xon' : 'xml', was.text);

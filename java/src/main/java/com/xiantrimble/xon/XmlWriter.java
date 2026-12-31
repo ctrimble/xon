@@ -141,7 +141,7 @@ public final class XmlWriter extends SaxSerializer {
   void writeDoctypeStart(String name, String publicId, String systemId)
       throws IOException, SAXException {
     out();
-    raw("<!DOCTYPE " + name + externalId(publicId, systemId));
+    raw("<!DOCTYPE " + name + DtdMarkup.externalId(publicId, systemId));
     doctype = Doctype.STARTED;
   }
 
@@ -154,56 +154,35 @@ public final class XmlWriter extends SaxSerializer {
   @Override
   void writeElementDeclaration(String name, String model) throws IOException, SAXException {
     beginNode();
-    raw("<!ELEMENT " + name + ' ' + model + ">\n");
+    raw(DtdMarkup.element(name, model) + '\n');
   }
 
   @Override
   void writeAttributeDeclaration(String element, String name, String type, String use,
       String value) throws IOException, SAXException {
     beginNode();
-    raw("<!ATTLIST " + element + ' ' + name + ' ' + type + (use == null ? "" : ' ' + use));
-    if (value != null) {
-      out.write(" \"");
-      escape(value, true);
-      out.write('"');
-    }
-    out.write(">\n");
+    raw("<!ATTLIST " + element + ' ' + DtdMarkup.attribute(name, type, use, value, this::refers)
+        + ">\n");
   }
 
   @Override
   void writeEntityDeclaration(String name, String value, String publicId, String systemId,
       String notation) throws IOException, SAXException {
     beginNode();
-    raw("<!ENTITY " + (name.startsWith("%") ? "% " + name.substring(1) : name));
-    if (value != null) {
-      out.write(" \"");
-      entityValue(value);
-      out.write('"');
-    }
-    raw(externalId(publicId, systemId) + (notation == null ? "" : " NDATA " + notation) + ">\n");
+    raw(DtdMarkup.entity(name, value, publicId, systemId, notation, this::refers) + '\n');
   }
 
   @Override
   void writeNotation(String name, String publicId, String systemId)
       throws IOException, SAXException {
     beginNode();
-    raw("<!NOTATION " + name + externalId(publicId, systemId) + ">\n");
+    raw(DtdMarkup.notation(name, publicId, systemId) + '\n');
   }
 
   @Override
   void writeEntity(String name) throws IOException, SAXException {
     beginNode();
     raw(name.startsWith("%") ? name + ";\n" : '&' + name + ';');
-  }
-
-  private static String externalId(String publicId, String systemId) {
-    String text = publicId != null ? " PUBLIC \"" + publicId + '"'
-        : systemId != null ? " SYSTEM" : "";
-    if (systemId == null) {
-      return text;
-    }
-    char quote = systemId.indexOf('"') < 0 ? '"' : '\'';
-    return text + ' ' + quote + systemId + quote;
   }
 
   /** Closes a start tag, or opens the list of declarations, if this is the first thing inside. */
@@ -254,24 +233,16 @@ public final class XmlWriter extends SaxSerializer {
     }
   }
 
-  /** An entity's text is itself parsed later, so only this first layer is undone here. */
-  private void entityValue(String value) throws IOException {
-    for (int i = 0; i < value.length(); i++) {
-      char c = value.charAt(i);
-      if (c == '&' || c == '%' || c == '"') {
-        out.write("&#" + (int) c + ';');
-      } else {
-        i += character(value, i) - 1;
-      }
-    }
+  @Override
+  boolean refers(int c) {
+    return super.refers(c) || encoder != null && !encoder.canEncode(Character.toString(c));
   }
 
   /** Writes one character, or a reference to it, and returns its length in the string. */
   private int character(String value, int i) throws IOException {
     int c = value.codePointAt(i);
     int length = Character.charCount(c);
-    if (XmlChars.needsReference(c, isXml11())
-        || encoder != null && !encoder.canEncode(value.substring(i, i + length))) {
+    if (refers(c)) {
       out.write("&#" + c + ';');
     } else {
       out.write(value, i, length);

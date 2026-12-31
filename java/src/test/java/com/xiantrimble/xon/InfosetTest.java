@@ -30,18 +30,18 @@ class InfosetTest {
       element: namespace undeclared in 1.1 ~ <?xml version="1.1"?><a xmlns:p="u"><b xmlns:p=""/></a> ~ <?xml version="1.1"?>a xmlns:p="u"[b xmlns:p=""] ~ element |  | b | b | prefixes {p=}
       attribute: namespace name, local name, prefix ~ <a xmlns:p="u" p:b="1"/> ~ a xmlns:p="u" p:b="1" ~ attribute | u | p:b | CDATA | specified | 1
       attribute: normalized value ~ <a b=" 1&quot;&#x20;"/> ~ a b=" 1\\" " ~ attribute |  | b | CDATA | specified |  1"\u0020
-      attribute: specified ~ <!DOCTYPE a [<!ATTLIST a b CDATA "1">]><a/> ~ !doctype a[!attribute a b type="CDATA" default="1"]a ~ attribute |  | b | CDATA | default | 1
-      attribute: attribute type ~ <!DOCTYPE a [<!ATTLIST a b ID #IMPLIED>]><a b="1"/> ~ !doctype a[!attribute a b type="ID" use="#IMPLIED"]a b="1" ~ attribute |  | b | ID | specified | 1
+      attribute: specified ~ <!DOCTYPE a [<!ATTLIST a b CDATA "1">]><a/> ~ <!DOCTYPE a[<!ATTLIST a b CDATA "1">]>a ~ attribute |  | b | CDATA | default | 1
+      attribute: attribute type ~ <!DOCTYPE a [<!ATTLIST a b ID #IMPLIED>]><a b="1"/> ~ <!DOCTYPE a[<!ATTLIST a b ID #IMPLIED>]>a b="1" ~ attribute |  | b | ID | specified | 1
       instruction: target, content ~ <a><?t c d?></a> ~ a[<?t c d?>] ~ instruction | t | c d
-      entity reference: name, system identifier, public identifier ~ <!DOCTYPE a [<!ENTITY e PUBLIC "p" "s">]><a>&e;</a> ~ !doctype a[!entity e public="p" system="s"]a[&e] ~ external entity | e | p | s
+      entity reference: name, system identifier, public identifier ~ <!DOCTYPE a [<!ENTITY e PUBLIC "p" "s">]><a>&e;</a> ~ <!DOCTYPE a[<!ENTITY e PUBLIC "p" "s">]>a[&e;] ~ external entity | e | p | s
       character: character code ~ <a>&#x1F600;&lt;</a> ~ a["\ud83d\ude00<"] ~ text \ud83d\ude00<
-      character: element content whitespace ~ <!DOCTYPE a [<!ELEMENT a (b)>]><a> <b/></a> ~ !doctype a[!element a"(b)"]a[" "b] ~ element declaration | a | (b)
+      character: element content whitespace ~ <!DOCTYPE a [<!ELEMENT a (b)>]><a> <b/></a> ~ <!DOCTYPE a[<!ELEMENT a (b)>]>a[" "b] ~ element declaration | a | (b)
       comment: the end of a comment ~ <a><!--*/ *\\/ /* " // \\--></a> ~ a[/**\\/ *\\\\/ /* " // \\*/] ~ comment | */ *\\/ /* " // \\
       comment: content ~ <a><!-- c --></a> ~ a[/* c */] ~ comment |  c\u0020
-      doctype: system identifier, public identifier ~ <!DOCTYPE a PUBLIC "p" "s"><a/> ~ !doctype a public="p" system="s" a ~ doctype | a | p | s
-      doctype: children ~ <!DOCTYPE a [<?p c?>]><a/> ~ !doctype a[<?p c?>]a ~ instruction | p | c
-      unparsed entity: name, identifiers, notation name ~ <!DOCTYPE a [<!NOTATION n SYSTEM "m"><!ENTITY e PUBLIC "p" "s" NDATA n>]><a/> ~ !doctype a[!notation n system="m"!entity e public="p" system="s" notation="n"]a ~ unparsed entity | e | p | s | n
-      notation: name, identifiers ~ <!DOCTYPE a [<!NOTATION n PUBLIC "p" "s">]><a/> ~ !doctype a[!notation n public="p" system="s"]a ~ notation | n | p | s
+      doctype: system identifier, public identifier ~ <!DOCTYPE a PUBLIC "p" "s"><a/> ~ <!DOCTYPE a PUBLIC "p" "s">a ~ doctype | a | p | s
+      doctype: children ~ <!DOCTYPE a [<?p c?>]><a/> ~ <!DOCTYPE a[<?p c?>]>a ~ instruction | p | c
+      unparsed entity: name, identifiers, notation name ~ <!DOCTYPE a [<!NOTATION n SYSTEM "m"><!ENTITY e PUBLIC "p" "s" NDATA n>]><a/> ~ <!DOCTYPE a[<!NOTATION n SYSTEM "m"><!ENTITY e PUBLIC "p" "s" NDATA n>]>a ~ unparsed entity | e | p | s | n
+      notation: name, identifiers ~ <!DOCTYPE a [<!NOTATION n PUBLIC "p" "s">]><a/> ~ <!DOCTYPE a[<!NOTATION n PUBLIC "p" "s">]>a ~ notation | n | p | s
       namespace: prefix, namespace name ~ <a xmlns:p="u" xmlns="v"/> ~ a xmlns:p="u" xmlns="v" ~ element | v | a | a | prefixes {=v, p=u}
       """)
   void property(String name, String xml, String xon, String event) throws Exception {

@@ -4,13 +4,18 @@
  *
  * Offsets are into the text, in UTF-16 units, as JavaScript and the Language Server Protocol count.
  */
+import { characterReference, quoted } from '../../js/xon.js';
 import {
-  XML_NS, XMLNS_NS, isSpace, isHigh, isLow, hex, isChar, isNameStart, isNamePart, isNcName,
-  commentProblem, instructionProblem, externalIdProblem, documentProblem, DtdSyntax,
+  XML_NS, XMLNS_NS, isSpace, isHigh, isLow, hex, isChar, isNameStart, isNamePart,
+  commentProblem, instructionProblem, documentProblem, DtdSyntax,
 } from './chars.js';
 import {
   Ahead, commentValue, isComment, isInstruction, lineComment, lineEnd, ncNameEnd,
 } from './ahead.js';
+import { Doctype } from './doctype.js';
+import { Mistake } from './mistake.js';
+
+export { Mistake };
 
 export const END = -1;
 export const QUOTE = 0x22;
@@ -19,22 +24,15 @@ export const CLOSE = 0x5d;
 const EQUALS = 0x3d;
 const COLON = 0x3a;
 const BACKSLASH = 0x5c;
-const PERCENT = 0x25;
 export const PROPERTIES = ['version', 'encoding', 'standalone'];
 export const MISPLACED_XML = '<?xml goes before everything else, and only once';
 export const OLD_XML = 'the XML declaration is written <?xml version="1.0"?> in XON, not ';
 export const OLD_INSTRUCTION =
   'an instruction is written <?target data?> in XON, not ?target "data"';
-export const OLD_PARAMETER = 'a reference to a parameter entity is written %name in XON, not &%name';
+export const OLD_DOCTYPE = 'a DOCTYPE is written <!DOCTYPE ...> in XON, as in XML, not !doctype';
+export const XML_COMMENT =
+  'a comment is written /* text */ in XON, not <!-- text -->. Only a DOCTYPE has those';
 const HASH = "a comment is written /* text */ in XON, not with a '#'";
-
-/** A mistake, and how far the reader had come when it found it. */
-export class Mistake extends Error {
-  constructor(message, offset) {
-    super(message);
-    this.offset = offset;
-  }
-}
 
 /** The prefix that an xmlns attribute declares ("" for the default), or null for any other. */
 export function declaredPrefix(attributeName) {
@@ -83,8 +81,8 @@ export class Reader {
     this.root = null;
     this.seenDoctype = false;
     this.undeclaredEntitiesAllowed = false;
-    this.internalEntities = new Set();
-    this.externalEntities = new Set();
+    /** What the DOCTYPE says of each entity: { value } if it has text of its own, { unparsed }. */
+    this.entities = new Map();
     this.attributeTypes = new Map();
     this.top = {
       kind: 'document', start: 0, end: text.length, children: [], parent: null, root: null,
@@ -280,15 +278,16 @@ export class Reader {
   /** Reads one item of the current child list, or of the document. False at its end. */
   item() {
     this.whitespace();
-    if (this.parent.kind === 'doctype') return this.declarationItem();
     if (this.nextElement) return this.element();
     const shown = this.text[this.pos];
     if (isComment(this.text, this.pos)) return this.comment();
     if (isInstruction(this.text, this.pos)) return this.instruction();
+    if (this.text.startsWith('<!DOCTYPE', this.pos)) return this.doctype();
+    if (this.text.startsWith('<!--', this.pos)) throw this.error(XML_COMMENT);
     switch (shown) {
       case '#': throw this.error(HASH);
       case '?': throw this.oldInstruction();
-      case '!': return this.prolog();
+      case '!': throw this.oldMarkup();
       case '&': return this.entity();
       case '{': case '}':
         throw this.error('XON has no curly braces. An element is its name, its attributes, and then'
@@ -398,52 +397,74 @@ export class Reader {
     return this.text.slice(offset, ncNameEnd(this.text, offset)) === 'xml';
   }
 
+  /** The mistake of writing the prolog as before version 0.5, with only an exclamation mark. */
+  oldMarkup() {
+    const keyword = this.text.slice(this.pos + 1, ncNameEnd(this.text, this.pos + 1));
+    return this.error(keyword === 'document' ? OLD_XML + '!document'
+      : keyword === 'doctype' ? OLD_DOCTYPE : "expected an element but found '!'");
+  }
+
+  characterReference() {
+    return characterReference(this.text, this.pos, this.xml11);
+  }
+
+  characterProblem({ written, value }) {
+    return `${written} stands for a character, which goes in a string in XON: ${quoted(value, true)}`;
+  }
+
   entity() {
-    const parameter = this.peek() === PERCENT;
+    const character = this.characterReference();
+    if (character !== null) throw this.error(this.characterProblem(character));
     const start = this.pos++;
-    const inDoctype = this.parent.kind === 'doctype';
-    if (inDoctype && !parameter && this.peek() === PERCENT) throw this.error(OLD_PARAMETER);
-    const name = (parameter ? '%' : '') + this.ncName('an entity name');
-    if (inDoctype) {
-      if (!parameter) {
-        throw this.error(
-          'a reference among the declarations is to a parameter entity, like %name');
-      }
-      this.undeclaredEntitiesAllowed = !this.standalone;
-    } else if (this.parent === this.top) {
+    const name = this.ncName('an entity name');
+    if (this.parent === this.top) {
       throw this.error('an entity reference is only allowed inside an element');
-    } else if (this.internalEntities.has(name)) {
-      throw this.error(`the entity '${name}' has text of its own, and this format never expands`
-        + ' entities. Write the text instead');
-    } else if (!this.externalEntities.has(name) && !this.undeclaredEntitiesAllowed) {
-      throw this.error(`the entity '${name}' is not declared`);
     }
+    if (this.text[this.pos] !== ';') {
+      throw this.error(`a reference to an entity is written &${name}; in XON, with the ';'`);
+    }
+    this.pos++;
+    this.reject(this.entityProblem(name));
     this.add('reference', start, { name, value: null });
     return true;
   }
 
-  /** A parameter entity's name starts with %, as SAX spells it. */
-  entityName() {
-    if (this.text[this.pos] !== '%') return this.ncName('an entity name');
-    this.pos++;
-    return '%' + this.ncName('an entity name');
+  /** Says why nothing here can refer to the entity, or gives null when it can. */
+  entityProblem(name) {
+    const entity = this.entities.get(name);
+    if (!entity) {
+      return this.undeclaredEntitiesAllowed ? null : `the entity '${name}' is not declared`;
+    }
+    if (entity.value !== undefined) {
+      return `the entity '${name}' has text of its own, and this format never expands entities. Write`
+        + ' the text instead';
+    }
+    return entity.unparsed
+      ? `the entity '${name}' isn't text, so nothing can refer to it here` : null;
   }
 
   // -------------------------------------------------------------------------------------- Prolog
 
-  prolog() {
-    const start = this.pos++;
-    const keyword = this.ncName("'doctype'");
-    if (keyword !== 'doctype') {
-      throw this.error(keyword === 'document' ? OLD_XML + '!document'
-        : `expected '!doctype' but found '!${keyword}'`);
-    }
+  doctype() {
     if (this.seenDoctype || this.root) {
       throw this.error(this.root
-        ? 'the doctype goes before the root element' : 'a second doctype');
+        ? 'the DOCTYPE goes before the root element' : 'a second DOCTYPE');
     }
-    this.doctype(start);
+    this.readDoctype(new Doctype(this));
     return true;
+  }
+
+  readDoctype(doctype) {
+    this.seenDoctype = true;
+    doctype.read();
+    this.learn(doctype);
+  }
+
+  /** Takes over what a DOCTYPE declares. */
+  learn(doctype) {
+    this.undeclaredEntitiesAllowed = doctype.undeclaredEntitiesAllowed;
+    this.entities = doctype.generalEntities;
+    this.attributeTypes = doctype.attributeTypes;
   }
 
   /** Reads what follows <?xml, which is attributes as in an element. */
@@ -465,119 +486,11 @@ export class Reader {
     this.add('properties', start, { attributes, values, end });
   }
 
-  doctype(start) {
-    this.seenDoctype = true;
-    this.inside();
-    const name = this.qName("the doctype's root element name");
-    const { attributes, values } = this.options('a doctype', ['public', 'system']);
-    this.reject(externalIdProblem(...values, false, this.xml11));
-    this.undeclaredEntitiesAllowed = values[1] !== null && !this.standalone;
-    const node = this.add('doctype', start, {
-      name, attributes, values, children: [], open: -1, close: -1,
-      end: attributes.at(-1)?.end ?? name.end, bindings: this.top.bindings,
-    });
-    this.block(node);
-  }
-
   /** Steps into the block after a header, if there is one. */
   block(node) {
     if (this.nextElement || this.peek() !== OPEN) return false;
     this.open(node);
     return true;
-  }
-
-  declarationItem() {
-    if (this.nextElement) {
-      throw this.error('a doctype holds declarations, comments, processing instructions and'
-        + ` parameter entity references, not '${this.nextElement.name.text}'`);
-    }
-    if (isComment(this.text, this.pos)) return this.comment();
-    if (isInstruction(this.text, this.pos)) return this.instruction();
-    switch (this.text[this.pos]) {
-      case '#': throw this.error(HASH);
-      case '?': throw this.oldInstruction();
-      case '%': case '&': return this.entity();
-      case '!':
-        this.declaration();
-        return true;
-      case ']':
-        this.close();
-        return true;
-      default: throw this.error(
-        `expected a declaration or ']' in the doctype but found ${this.show()}`);
-    }
-  }
-
-  declaration() {
-    const start = this.pos++;
-    const keyword = this.ncName('a declaration');
-    this.inside();
-    const node = { keyword, names: [], attributes: [], values: [], value: null };
-    switch (keyword) {
-      case 'element': {
-        node.names.push(this.qName('an element name'));
-        this.inside();
-        const written = this.value();
-        node.value = DtdSyntax.compact(written);
-        this.reject(DtdSyntax.modelProblem(node.value));
-        this.reject(DtdSyntax.spacingProblem(written));
-        break;
-      }
-      case 'attribute': this.attributeDeclaration(node); break;
-      case 'entity': this.entityDeclaration(node); break;
-      case 'notation':
-        node.names.push(this.simpleName('a notation name'));
-        Object.assign(node, this.options('a notation', ['public', 'system']));
-        this.reject(externalIdProblem(...node.values, true, this.xml11));
-        break;
-      default:
-        throw this.error('a declaration is !element, !attribute, !entity or !notation, not'
-          + ` '!${keyword}'`);
-    }
-    node.end = node.attributes.at(-1)?.end ?? this.pos;
-    this.add('declaration', start, node);
-  }
-
-  attributeDeclaration(node) {
-    const element = this.qName('an element name');
-    this.inside();
-    const name = this.qName('an attribute name');
-    node.names.push(element, name);
-    Object.assign(node, this.options('an attribute declaration', ['type', 'use', 'default']));
-    const [written, use, given] = node.values;
-    const type = DtdSyntax.compact(written ?? 'CDATA');
-    this.reject(DtdSyntax.attributeProblem(type, use, given));
-    this.reject(DtdSyntax.spacingProblem(written ?? 'CDATA'));
-    const value = given === null ? null : DtdSyntax.normalize(type, given);
-    node.values = [type, use, value];
-    if (!this.attributeTypes.has(element.text)) this.attributeTypes.set(element.text, new Map());
-    const declared = this.attributeTypes.get(element.text);
-    if (!declared.has(name.text)) {
-      declared.set(name.text, { type: DtdSyntax.reportedType(type), value, name });
-    }
-  }
-
-  entityDeclaration(node) {
-    const start = this.pos;
-    const name = this.entityName();
-    node.names.push({ text: name, prefix: '', local: name, start, end: this.pos });
-    this.inside();
-    if (this.peek() === QUOTE) {
-      node.value = this.value();
-      if (!this.externalEntities.has(name)) this.internalEntities.add(name);
-      return;
-    }
-    Object.assign(node, this.options('an entity', ['public', 'system', 'notation']));
-    const [publicId, systemId, notation] = node.values;
-    if (systemId === null) {
-      throw this.error(`the entity '${name}' needs its text or a system identifier`);
-    }
-    this.reject(externalIdProblem(publicId, systemId, false, this.xml11));
-    if (notation === null) {
-      if (!this.internalEntities.has(name)) this.externalEntities.add(name);
-    } else if (name.startsWith('%') || !isNcName(notation)) {
-      throw this.error(`'${notation}' can't be the notation of '${name}'`);
-    }
   }
 
   /** Reads attributes that can only have these names. Gives the values in this order as well. */

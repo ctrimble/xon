@@ -21,6 +21,10 @@ const XML_RULES = [
   ['tag', /"[^"]*"?|'[^']*'?/y, 'value'],
   ['tag', /=/y, 'plain'],
   ['tag', new RegExp(NAME, 'y'), 'attr'],
+];
+
+/** In both formats. */
+const DOCTYPE_RULES = [
   ['doctype', /\[/y, 'decl', 'subset'],
   ['doctype', />/y, 'decl', 'out'],
   ['doctype', /"[^"]*"?|'[^']*'?/y, 'value'],
@@ -28,10 +32,12 @@ const XML_RULES = [
   ['subset', /<!--[^]*?(?:-->|$)/y, 'note'],
   ['subset', /<\?[^]*?(?:\?>|$)/y, 'decl'],
   ['subset', /\]/y, 'decl', 'doctype'],
+  ['subset', /%[^\s;%<>"']+;/y, 'ref'],
   ['subset', /<!\w*|>/y, 'decl'],
   ['subset', /"[^"]*"?|'[^']*'?/y, 'value'],
-  ['subset', /[^<>\]"']+|</y, 'plain'],
+  ['subset', /[^<>\]"'%]+|[<%]/y, 'plain'],
 ];
+XML_RULES.push(...DOCTYPE_RULES);
 
 const STRING = /"(?:[^"\\]|\\[^])*"?/y;
 const XON_RULES = [
@@ -43,13 +49,14 @@ const XON_RULES = [
   ['out', /\/\*[^]*?(?:\*\/|$)/y, 'note'],
   ['out', /\/\/[^\r\n]*/y, 'note'],
   ['out', /<\?[^]*?(?:\?>|$)/y, 'decl'],
-  ['out', /![^\s"[\]=#?!&/]*/y, 'decl'],
-  ['out', /[&%][^\s"[\]=#?!&%/<]*/y, 'ref'],
+  ['out', /<!DOCTYPE/y, 'decl', 'doctype'],
+  ['out', /&[^\s;"[\]=#?!&%/<]+;/y, 'ref'],
   ['out', /=/y, 'plain', 'value'],
   ['out', /\[/y, 'open['],
   ['out', /\]/y, 'close]'],
   ['out', /[^\s"[\]=#?!&/<]+(?=\s*=)/y, 'attr'],
   ['out', /[^\s"[\]=#?!&/<]+/y, 'word'],
+  ...DOCTYPE_RULES,
 ];
 
 function tokens(text, rules) {
@@ -74,9 +81,6 @@ function tokens(text, rules) {
   return found;
 }
 
-/** How many names after each declaration belong to it and are not elements. */
-const DECLARED = { '!doctype': 1, '!element': 1, '!attribute': 2, '!entity': 1, '!notation': 1 };
-
 /**
  * Yields [kind, text] with ['+'] and ['-'] around each element. In XON an element without brackets
  * ends where something other than an attribute begins.
@@ -93,8 +97,6 @@ function* structured(text, language) {
   }
   const open = []; // For each bracket, whether an element opened it.
   let waiting = false; // An element has begun and its brackets, if any, haven't.
-  let names = 0;
-  let declaring = false; // The next string is a declaration's and not text.
   let space = null;
   for (const [kind, s] of tokens(text, XON_RULES)) {
     if (kind === null) {
@@ -108,24 +110,18 @@ function* structured(text, language) {
     }
     if (space) yield space;
     space = null;
-    if (kind === 'word' && names === 0) {
+    if (kind === 'word') {
       waiting = true;
       yield* [['+'], ['name', s]];
-    } else if (kind === 'word') {
-      names--;
-      yield ['plain', s];
     } else if (kind === 'open[') {
       open.push(waiting);
       waiting = false;
-      names = 0;
       yield ['name', s];
     } else if (kind === 'close]') {
       yield ['name', s];
       if (open.pop()) yield ['-'];
     } else {
-      yield [kind === 'text' && declaring ? 'value' : kind, s];
-      if (kind === 'decl') names = DECLARED[s] ?? 0;
-      declaring = s === '!element' || s === '!entity';
+      yield [kind, s];
     }
   }
   if (waiting) yield ['-'];

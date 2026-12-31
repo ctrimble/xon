@@ -16,6 +16,7 @@ function send(document, handler) {
     if (value === null) handler.skippedEntity(name);
     else handler.characters(value);
   };
+  const replay = (calls) => calls.forEach(([event, ...details]) => handler[event](...details));
   const visit = (nodes) => {
     for (const n of nodes) {
       if (n.kind === 'element') {
@@ -41,6 +42,8 @@ function send(document, handler) {
         handler.comment(n.value);
       } else if (n.kind === 'instruction') {
         handler.processingInstruction(n.target, n.value);
+      } else if (n.kind === 'reference' && n.calls) {
+        replay(n.calls);
       } else if (n.kind === 'reference') {
         say(n);
       } else if (n.kind === 'properties') {
@@ -50,13 +53,7 @@ function send(document, handler) {
         visit(n.children);
         handler.endDTD();
       } else if (n.kind === 'declaration') {
-        const [name, second] = n.names.map((x) => x.text);
-        if (n.keyword === 'element') handler.elementDecl(name, n.value);
-        else if (n.keyword === 'attribute') handler.attributeDecl(name, second, ...n.values);
-        else if (n.keyword === 'notation') handler.notationDecl(name, ...n.values);
-        else if (n.value !== null) handler.internalEntityDecl(name, n.value);
-        else if (n.values[2] === null) handler.externalEntityDecl(name, n.values[0], n.values[1]);
-        else handler.unparsedEntityDecl(name, ...n.values);
+        replay(n.calls);
       }
     }
   };

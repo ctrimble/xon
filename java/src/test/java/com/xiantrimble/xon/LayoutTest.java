@@ -72,8 +72,8 @@ class LayoutTest {
       "||a||~a",
       "<?xml version=\"1.0\"?>|||/*c*/||a|| ||<?p q?>||"
           + "~<?xml version=\"1.0\"?>||/*c*/||a||<?p q?>",
-      "!doctype a [||!element a \"ANY\"||/*c*/|!notation n public=\"p\"|||]|a"
-          + "~!doctype a [|  !element a \"ANY\"||  /*c*/|  !notation n public=\"p\"|]|a",
+      "<!DOCTYPE a [||<!ELEMENT a ANY>||<!--c-->|<!NOTATION n PUBLIC \"p\">|||]>|a"
+          + "~<!DOCTYPE a [|  <!ELEMENT a ANY>||  <!--c-->|  <!NOTATION n PUBLIC \"p\">|]>|a",
       // Where the node would have stayed on the line
       "a [ \"t\" ||b [ \"u\" ] \"v\" c [ \"w\" ] ]"
           + "~a [ \"t\"||  b [ \"u\" ]|  \"v\"|  c [ \"w\" ]|]",
@@ -94,6 +94,55 @@ class LayoutTest {
       assertFalse(format(xon, Layout.MINIFIED).contains("\n\n"));
     }
     assertEquals(formatted, format(formatted, Layout.INDENTED));
+  }
+
+  /** Between the parts of XML's own prolog and the root, XON has its own form only for the comment. */
+  @Test
+  void prologIsAsInXml() throws Exception {
+    String xon = """
+        <?xml version="1.0"?>
+        <!DOCTYPE book [
+          <!ENTITY chapter2 SYSTEM "chapter2.xml">
+        ]>
+        <?xml-stylesheet type="text/xsl" href="book.xsl"?>
+        /* The part XON changes starts here. */
+        book id="b1" [
+          title [ "Dune" ]
+          &chapter2;
+        ]
+        """;
+    assertEquals(xon, copy(xon));
+    assertEquals(xon, format(xon, Layout.INDENTED));
+    String xml = toXml(xon, true);
+    assertTrue(xml.contains("<title>Dune</title>&chapter2;"), xml);
+    int root = xon.indexOf("/*");
+    assertEquals(xon.substring(0, root).replace("  <!", "<!"), xml.substring(0, xml.indexOf("<!--")));
+  }
+
+  /** Declarations of attributes come out as one as long as nothing is in between. A | is a line break. */
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "<!ATTLIST a b CDATA '1'><!ATTLIST a c ID #IMPLIED>~  <!ATTLIST a|    b CDATA \"1\"|    c ID #IMPLIED>",
+      "<!ATTLIST a b CDATA '1'><!ATTLIST d c ID #IMPLIED>~  <!ATTLIST a b CDATA \"1\">|  <!ATTLIST d c ID #IMPLIED>",
+      "<!ATTLIST a b CDATA '1'><!--c--><!ATTLIST a c ID #IMPLIED>"
+          + "~  <!ATTLIST a b CDATA \"1\">|  <!--c-->|  <!ATTLIST a c ID #IMPLIED>",
+      "<!ATTLIST a b CDATA '1'>||<!ATTLIST a c ID #IMPLIED>"
+          + "~  <!ATTLIST a b CDATA \"1\">||  <!ATTLIST a c ID #IMPLIED>",
+      "<!ATTLIST a b CDATA '\"' c (x|y) 'x'>~  <!ATTLIST a|    b CDATA '\"'|    c (x|y) \"x\">",
+      "<!ENTITY % p '<!ATTLIST a b CDATA \"1\">'>%p;~  <!ENTITY % p '<!ATTLIST a b CDATA \"1\">'>|  %p;",
+      "<!ENTITY e 'a &f; &#38;amp; 100&#37;'>~  <!ENTITY e \"a &f; &amp; 100&#37;\">",
+  })
+  void declarationsHaveOneForm(String row) throws Exception {
+    String choice = "(x|y)";
+    String[] both = row.replace(choice, "(x\0y)").split("~");
+    String input = "<!DOCTYPE a [" + both[0].replace('|', '\n').replace('\0', '|') + "]>";
+    String formatted =
+        "<!DOCTYPE a [\n" + both[1].replace('|', '\n').replace('\0', '|') + "\n]>\na\n";
+    assertEquals(formatted, format(input + "a", Layout.INDENTED));
+    assertEquals(formatted, format(formatted, Layout.INDENTED));
+    if (!row.contains("||")) {
+      assertEquals(formatted, toXon(input + "<a/>", false));
+    }
   }
 
   /** Blank lines stay where they were, and nothing else depends on the spacing. */
@@ -327,7 +376,7 @@ class LayoutTest {
   @ValueSource(strings = {
       "a [|^\"t\"|]",
       "a [ \"t\" b [ c ] d|^\"u\"|]",
-      "!doctype a [|^!element a \"ANY\"|^<?p q?>|]|a",
+      "<!DOCTYPE a [|^<!ELEMENT a ANY>|^<?p q?>|]>|a",
       "a [ \"t\" b [ \"u\"||^c [ \"v\" ]|] ]",
       "a [ \"t\"|^<?p?>|\"u\" ]",
   })

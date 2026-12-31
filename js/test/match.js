@@ -95,12 +95,23 @@ const through = {
   'XML, tidy xon, XML': (d) => xon.toXml(xon.toXon(d, { tidy: true }), { tidy: true }),
 };
 
+/** Without what is declared again. XML says that only the first counts, so its parsers report no more. */
+function firstOnly(events) {
+  const seen = new Set();
+  return events.filter((event) => {
+    const [kind, first, second] = event.split(' | ');
+    if (!/^(?:attribute declaration|(?:external |unparsed )?entity)$/.test(kind)) return true;
+    const what = kind.startsWith('a') ? `${first} | ${second}` : first;
+    return seen.size !== seen.add(what).size;
+  });
+}
+
 /**
  * Takes a document round each route five times, and lists the routes where a pass after the first
  * changes a byte, or where what the document says changes at all.
  */
 export function loops({ kind, input }) {
-  const events = kind === 'xml' ? xmlEvents : xonEvents;
+  const events = kind === 'xml' ? xmlEvents : (text) => firstOnly(xonEvents(text));
   let before;
   try {
     before = events(input).join('\n');

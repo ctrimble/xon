@@ -151,7 +151,7 @@ class LoopTest {
   @Test
   void whatADomLoses() throws Exception {
     assertEquals("a [ \"x\" ]\n",
-        xonDom("!doctype a system=\"a.dtd\" a [ \"x\" &gone ]"));
+        xonDom("<!DOCTYPE a SYSTEM \"a.dtd\"> a [ \"x\" &gone; ]"));
     assertEquals("r xmlns:p=\"urn:p\" a=\"2\" p:k=\"3\" z=\"1\"\n",
         xonDom("r z=\"1\" xmlns:p=\"urn:p\" a=\"2\" p:k=\"3\""));
   }

@@ -55,8 +55,8 @@ test('formatting keeps blank lines between nodes, one at a time', () => {
     ['p [ "a" b\n\n c d ]', 'p [ "a" b\n\n c\n d\n]\n'], // The new line stands for the rest too.
     ['p [ "a"\n\n"b" c ]', 'p [ "ab" c ]\n'], // Strings side by side are one text.
     ['p [ b\n\n""\nc ""\n\n"t" ]', 'p [\n  b\n\n  c\n\n  "t"\n]\n'],
-    ['\n\n<?xml version="1.0"?>\n\n!doctype a [\n\n /*c*/\n\n\n /*d*/\n\n]\n\na',
-      '<?xml version="1.0"?>\n\n!doctype a [\n /*c*/\n\n /*d*/\n]\n\na\n'],
+    ['\n\n<?xml version="1.0"?>\n\n<!DOCTYPE a [\n\n <!--c-->\n\n\n <!--d-->\n\n]>\n\na',
+      '<?xml version="1.0"?>\n\n<!DOCTYPE a [\n <!--c-->\n\n <!--d-->\n]>\n\na\n'],
   ];
   for (const [byHand, formatted] of pairs) {
     assert.equal(format(byHand), formatted);
@@ -68,7 +68,7 @@ test('formatting keeps blank lines between nodes, one at a time', () => {
 test('formatting twice changes nothing, however little shows the indentation', () => {
   // A | is a line break and a ^ is a tab.
   for (const row of ['a [|^"t"|]', 'a [ "t" b [ c ] d|^"u"|]', 'a [ "t"|^<?p?>|"u" ]',
-    '!doctype a [|^!element a "ANY"|^<?p q?>|]|a', 'a [ "t" b [ "u"||^c [ "v" ]|] ]']) {
+    '<!DOCTYPE a [|^<!ELEMENT a ANY>|^<?p q?>|]>|a', 'a [ "t" b [ "u"||^c [ "v" ]|] ]']) {
     const xon = row.replaceAll('|', '\n').replaceAll('^', '\t');
     assert.equal(guessXonStyle(xon).indent, '\t', row);
     assert.equal(guessXonStyle(xon.replaceAll('\t', '')).indent, '  ', row);
@@ -198,8 +198,7 @@ test('comments are written as in C', () => {
 });
 
 test('a comment has no place inside the start of an element', () => {
-  for (const wrong of ['a/*c*/[b]', 'a//c\n//d\n[b]', 'a /*c*/ x="1"', 'a x=/*c*/"1"', '<?xml/*c*/version="1.0"?>a',
-    '!doctype a[!element a/*c*/"ANY"]a']) {
+  for (const wrong of ['a/*c*/[b]', 'a//c\n//d\n[b]', 'a /*c*/ x="1"', 'a x=/*c*/"1"', '<?xml/*c*/version="1.0"?>a']) {
     assert.throws(() => copy(wrong), /Move it in front/, wrong);
   }
   assert.throws(() => copy('a[# "c"]'), /written \/\* text \*\//);
@@ -215,9 +214,91 @@ test("instructions have XML's own ends, and hold anything else as it is", () => 
     ['a[?p "x"]', /written <\?target data\?> in XON/],
     ['?xml version="1.0" a', /written <\?xml version="1.0"\?> in XON, not \?xml/],
     ['!document version="1.0" a', /written <\?xml version="1.0"\?> in XON, not !document/],
-    ['!doctype a[&%p]a', /written %name in XON/],
     ['a[<?p x]', /line 1 never closes/],
   ]) assert.throws(() => copy(old), message);
+});
+
+const SAMPLE = `<?xml version="1.0"?>
+<!DOCTYPE book [
+  <!ENTITY chapter2 SYSTEM "chapter2.xml">
+]>
+<?xml-stylesheet type="text/xsl" href="book.xsl"?>
+/* The part XON changes starts here. */
+book id="b1" [
+  title [ "Dune" ]
+  &chapter2;
+]
+`;
+
+test('a DOCTYPE is the same in both formats', () => {
+  assert.equal(copy(SAMPLE), SAMPLE);
+  assert.equal(format(SAMPLE), SAMPLE);
+  assert.equal(toXml(SAMPLE), SAMPLE.replace('  <!ENTITY', '<!ENTITY').replace(/\/\*(.*)\*\/[^]*/, `<!--$1-->
+<book id="b1"><title>Dune</title>&chapter2;</book>
+`));
+  // As in an XML file: comments, references to other declarations, and both kinds of quotes.
+  const doctype = `<!DOCTYPE p:a PUBLIC "-//X//Y'Z" 'a.dtd' [
+  <!-- what an <em> holds -->
+  <!ELEMENT p:a (#PCDATA|em)*>
+  <!ENTITY % common '<!ATTLIST em x CDATA "1">'>
+  %common;
+  <!ATTLIST em y (b|c) #REQUIRED>
+  <!ENTITY said '"Hi," &who; said.'>
+  <?p c?>
+]>`;
+  const there = toXon(`${doctype}<p:a xmlns:p="u"/>`, { minified: true });
+  assert.deepEqual(xonEvents(there), xonEvents(`${doctype} p:a xmlns:p="u"`));
+  assert.deepEqual(xmlEvents(toXml(there)), xmlEvents(`${doctype}<p:a xmlns:p="u"/>`));
+  assert.match(there, /<!ENTITY said '"Hi," &who; said\.'>/);
+});
+
+test('attributes of an element that follow each other are one declaration', () => {
+  const each = '<!ATTLIST a b CDATA "1"><!ATTLIST a c ID #IMPLIED><!ATTLIST d e CDATA #FIXED "2">';
+  const xon = `<!DOCTYPE a [
+  <!ATTLIST a
+    b CDATA "1"
+    c ID #IMPLIED>
+  <!ATTLIST d e CDATA #FIXED "2">
+]>
+a b="1"
+`;
+  assert.equal(toXon(`<!DOCTYPE a [${each}]><a b="1"/>`), xon);
+  assert.equal(format(`<!DOCTYPE a [${each}]>a b="1"`), xon);
+  // Copying keeps them apart if they are, and so does anything in between.
+  const apart = '<!DOCTYPE a [\n  <!ATTLIST a b CDATA "1">\n  <!ATTLIST a c ID #IMPLIED>\n]>\na\n';
+  assert.equal(copy(apart), apart);
+  assert.match(format(apart.replace('\n  <!ATTLIST a c', '\n\n  <!ATTLIST a c')), /"1">\n\n  <!ATTLIST a c/);
+  assert.match(format(apart.replace('  <!ATTLIST a c', '  <!--c-->\n  <!ATTLIST a c')), /"1">\n  <!--c-->\n  <!ATTLIST a c/);
+});
+
+test('a parameter entity stays a reference, and what it says counts', () => {
+  const xon = '<!DOCTYPE a [\n  <!ENTITY % p \'<!ATTLIST a b CDATA "1">\'>\n  %p;\n]>\na\n';
+  assert.equal(copy(xon), xon);
+  assert.equal(toXon(toXml(xon)), xon);
+  assert.ok(xonEvents(xon).includes('attribute |  | b | CDATA | default | 1'));
+});
+
+test('an entity keeps its semicolon between nodes, and means nothing in a string', () => {
+  const doctype = '<!DOCTYPE a SYSTEM "s">';
+  assert.equal(toXon(`${doctype}<a>x&e;y&lt;</a>`, { minified: true }), `${doctype}a["x"&e;"y<"]`);
+  assert.equal(toXml(`${doctype}a["x"&e;"&e;"]`), `${doctype}\n<a>x&e;&amp;e;</a>\n`);
+});
+
+test('what earlier versions wrote is a mistake that shows the new form', () => {
+  for (const [old, message] of [
+    ['!doctype a a', /written <!DOCTYPE \.\.\.> in XON, as in XML, not !doctype/],
+    ['<!DOCTYPE a [ !element a "ANY" ]> a', /written <!ELEMENT \.\.\.> in XON/],
+    ['<!DOCTYPE a [ !attribute a b ]> a', /written <!ATTLIST \.\.\.> in XON/],
+    ['<!DOCTYPE a [ !entity e "x" ]> a', /written <!ENTITY \.\.\.> in XON/],
+    ['<!DOCTYPE a [ !notation n system="x" ]> a', /written <!NOTATION \.\.\.> in XON/],
+    ['<!DOCTYPE a [ &%p ]> a', /like %name;/],
+    ['<!DOCTYPE a [ /* c */ ]> a', /written <!-- text -->/],
+    ['<!DOCTYPE a [ // c\n ]> a', /written <!-- text -->/],
+    ['a [ <!-- c --> ]', /written \/\* text \*\/ in XON/],
+    ['a [ &e ]', /written &e; in XON/],
+    ['a [ &lt; ]', /stands for a character, which goes in a string in XON: "<"/],
+    ['a [ &#169; ]', /goes in a string in XON: "\u00a9"/],
+  ]) assert.throws(() => copy(old), message, old);
 });
 
 test('mistakes say where they are', () => {
@@ -244,11 +325,11 @@ test('mistakes say where they are', () => {
 });
 
 test('whitespace that would join two names is a mistake', () => {
-  for (const wrong of ['!element a "(b c)"', '!attribute a b type="(x y)" use="#IMPLIED"']) {
-    assert.throws(() => xonEvents(`!doctype a [ ${wrong} ] a`), /separator/);
+  for (const wrong of ['<!ELEMENT a (b c)>', '<!ATTLIST a b (x y) #IMPLIED>']) {
+    assert.throws(() => xonEvents(`<!DOCTYPE a [ ${wrong} ]> a`), /content model|attribute type/);
   }
-  assert.equal(copy('!doctype a [ !element a "( b , c )" ] a', { minified: true }),
-    '!doctype a[!element a"(b,c)"]a');
+  assert.equal(copy('<!DOCTYPE a [ <!ELEMENT a ( b , c )> ]> a', { minified: true }),
+    '<!DOCTYPE a[<!ELEMENT a (b,c)>]>a');
 });
 
 test('a line break survives in an attribute that a DTD gives a type', () => {
@@ -263,7 +344,7 @@ test('characters outside the first plane survive in an entity', () => {
 test('an entity that vanishes from an attribute is reported', () => {
   const xml = '<!DOCTYPE a SYSTEM "a.dtd">\n<a b="x&nbsp;y">&nbsp;</a>';
   assert.deepEqual(readXml(xml, {}).lostReferences, [{ name: 'nbsp', line: 2 }]);
-  assert.match(toXon(xml), /b="xy" \[ &nbsp \]/);
+  assert.match(toXon(xml), /b="xy" \[ &nbsp; \]/);
 });
 
 test('a default can only use an entity declared before it', () => {
@@ -374,8 +455,8 @@ test('a DOM gets everything it has room for, and says what it has not', { skip }
   assert.deepEqual(lost, [{ what: 'layout', names: ['spacing between nodes'] }]);
   assert.equal(fromDom(document), toXon(sample));
 
-  const everything = '<?xml version="1.0"?>\n!doctype a system="a.dtd" ['
-    + ' !attribute a b type="CDATA" default="1" /*c*/ ]\na [ &gone "x" ]\n';
+  const everything = '<?xml version="1.0"?>\n<!DOCTYPE a SYSTEM "a.dtd" ['
+    + ' <!ATTLIST a b CDATA "1"> <!--c--> ]>\na [ &gone; "x" ]\n';
   assert.deepEqual(toDom(everything, implementation).lost, [
     { what: 'declaration', names: ['version'] },
     { what: 'layout', names: ['spacing between nodes'] },
@@ -384,7 +465,7 @@ test('a DOM gets everything it has room for, and says what it has not', { skip }
     { what: 'entities', names: ['gone'] },
   ]);
   assert.equal(fromDom(toDom(everything, implementation).document),
-    '!doctype a system="a.dtd"\na b="1" [ "x" ]\n');
+    '<!DOCTYPE a SYSTEM "a.dtd">\na b="1" [ "x" ]\n');
 });
 
 /** What a DOM can hold of a document's events. */

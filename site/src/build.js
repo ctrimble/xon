@@ -69,11 +69,12 @@ function row({ rule, xml, inside, before, declared, doctype = '' }) {
   };
   let xon;
   if (xml) xon = spaced(xml);
-  else if (inside) xon = within(toXon(`${doctype}<r>${inside}</r>`).replace(/^!doctype.*?\]\s*(?=r )/s, '').trim(), 'r [', ']');
+  else if (inside) xon = within(toXon(`${doctype}<r>${inside}</r>`).replace(/^<!DOCTYPE.*?\]>\s*(?=r )/s, '').trim(), 'r [', ']');
   else if (before) xon = within(toXon(before + '<r/>').trim(), '', 'r');
-  else xon = within(toXon(`<!DOCTYPE r [${declared}]><r/>`).trim(), '!doctype r [', ']\nr');
+  else xon = within(toXon(`<!DOCTYPE r [${declared}]><r/>`).trim(), '<!DOCTYPE r [', ']>\nr');
   const shown = xml ?? inside ?? before ?? declared;
-  return `<tr><td>${escapeHtml(rule)}</td><td data-l="XML"><code>${declared ? `<span class="d">${escapeHtml(declared)}</span>` : paint(shown, 'xml')}</code></td><td data-l="XON"><code>${paint(xon, 'xon')}</code></td></tr>`;
+  const painted = (text, language) => (declared ? `<span class="d">${escapeHtml(text)}</span>` : paint(text, language));
+  return `<tr><td>${escapeHtml(rule)}</td><td data-l="XML"><code>${painted(shown, 'xml')}</code></td><td data-l="XON"><code>${painted(xon, 'xon')}</code></td></tr>`;
 }
 
 /** A small document on one line, spaced as people write it. It has to mean what the converter says. */
@@ -95,6 +96,9 @@ const first = toXon(untidy).trim();
 const back = toXml(first).trim();
 same(toXon(back).trim(), first, 'it did not settle');
 same(toXml(toXon(back)).trim(), back, 'it did not settle');
+
+const known = '<?xml-stylesheet type="text/css" href="sky.css"?>\n<!DOCTYPE sky SYSTEM "sky.dtd">';
+same(toXon(`${known}<sky/>`).trim(), `${known}\nsky`, 'it is not as in XML');
 
 const ways = ['br', 'br [ ]', 'br [ "" ]'];
 for (const way of ways) same(format(way).trim(), 'br', 'the ways differ');
@@ -182,6 +186,7 @@ const parts = {
   spaceB: paint(spaceB, 'xon'),
   order: `${paint(ordered, 'xml')}\n${paint(spaced(ordered), 'xon')}`,
   settle: [paint(untidy, 'xml'), paint(first, 'xon'), paint(back, 'xml'), paint(first, 'xon')].join('\n'),
+  known: paint(known, 'xon'),
   oneWay: [...ways, '', ...comments].map((way) => paint(way, 'xon')).join('\n'),
 };
 const used = new Set();

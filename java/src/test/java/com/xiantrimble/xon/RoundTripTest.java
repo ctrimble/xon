@@ -122,7 +122,7 @@ class RoundTripTest {
     check(Parser.APACHE, xml);
     assertTrue(Documents.xmlToXon(Parser.APACHE, Documents.text(xml), Layout.MINIFIED)
         .contains("<?p data?>"));
-    assertEquals("!doctype a a",
+    assertEquals("<!DOCTYPE a>a",
         Documents.xmlToXon(Parser.JDK, Documents.text(xml), Layout.MINIFIED));
   }
 
@@ -145,7 +145,7 @@ class RoundTripTest {
 
   @Test
   void entityTextKeepsEveryCharacter() throws Exception {
-    assertEquals("!doctype a[!entity e\"x\ud83d\ude00y\"]a b=\"x\ud83d\ude00y\"[\"x\ud83d\ude00y\"]",
+    assertEquals("<!DOCTYPE a[<!ENTITY e \"x\ud83d\ude00y\">]>a b=\"x\ud83d\ude00y\"[\"x\ud83d\ude00y\"]",
         Documents.xmlToXon(Parser.APACHE, Documents.text(
             "<!DOCTYPE a [<!ENTITY e 'x\ud83d\ude00y'>]><a b='&e;'>&e;</a>"), Layout.MINIFIED));
   }

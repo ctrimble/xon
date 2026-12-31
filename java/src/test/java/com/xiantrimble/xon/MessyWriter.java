@@ -23,6 +23,8 @@ final class MessyWriter extends SaxSerializer {
   private char last = '[';
   private boolean value; // whether the last token was a string that isn't text
   private boolean lineOpen; // whether a comment goes on to the end of the line
+  private boolean inDoctype;
+  private String attributesOf; // the element whose <!ATTLIST> is still open
 
   MessyWriter(long seed, Writer out) {
     this.random = new Random(~seed);
@@ -43,8 +45,13 @@ final class MessyWriter extends SaxSerializer {
 
   /** Writes one token or header, after space that is only there for certain where it has to be. */
   private void token(String token, boolean isValue) throws IOException {
+    if (attributesOf != null) {
+      out.write(space() + '>');
+      attributesOf = null;
+      last = '>';
+    }
     boolean name = "[]\"/<!&%".indexOf(token.charAt(0)) < 0;
-    boolean needed = name && (value || "[]\"".indexOf(last) < 0) || token.startsWith("\"") && value;
+    boolean needed = name && (value || "[]\">;".indexOf(last) < 0) || token.startsWith("\"") && value;
     out.write(lineBreak() + (needed ? someSpace() : space()) + token);
     last = token.charAt(token.length() - 1);
     value = isValue;
@@ -151,10 +158,14 @@ final class MessyWriter extends SaxSerializer {
 
   @Override
   void writeComment(String text) throws IOException {
-    if (text.equals(XonParser.lineComment(text)) && text.indexOf('\n') < 0) {
+    if (!inDoctype && text.equals(XonParser.lineComment(text)) && text.indexOf('\n') < 0) {
       node("//" + sameLine() + text.strip() + sameLine());
       lineOpen = true;
       value = false;
+      return;
+    }
+    if (inDoctype) {
+      node("<!--" + lineBreaks(text) + "-->");
       return;
     }
     StringBuilder s = new StringBuilder();
@@ -175,41 +186,90 @@ final class MessyWriter extends SaxSerializer {
 
   @Override
   void writeEntity(String name) throws IOException {
-    node(name.startsWith("%") ? name : "&" + name);
+    node((name.startsWith("%") ? name : "&" + name) + ";");
   }
 
   @Override
   void writeDoctypeStart(String name, String publicId, String systemId) throws IOException {
-    node("!doctype" + someSpace() + name + attributes("system", systemId, "public", publicId));
+    node("<!DOCTYPE" + someSpace() + name + externalId(publicId, systemId));
+    value = false;
     open.push(false);
+    inDoctype = true;
   }
 
   @Override
   void writeDoctypeEnd() throws IOException {
-    end(false);
+    if (!open.peek() && random.nextInt(3) == 0) {
+      child();
+    }
+    if (open.pop()) {
+      token("]" + space() + ">", false);
+    } else {
+      token(">", false);
+    }
+    inDoctype = false;
   }
 
   @Override
   void writeElementDeclaration(String name, String model) throws IOException {
-    node("!element" + someSpace() + name + space() + string(model));
+    node("<!ELEMENT" + someSpace() + name + someSpace() + model.replace("|", space() + "|" + space())
+        .replace("(", "(" + space()) + space() + ">");
   }
 
   @Override
   void writeAttributeDeclaration(
       String element, String name, String type, String use, String value) throws IOException {
-    node("!attribute" + someSpace() + element + someSpace() + name
-        + attributes("use", use, "default", value, "type", type));
+    if (!element.equals(attributesOf) || random.nextBoolean()) {
+      node("<!ATTLIST" + someSpace() + element);
+    }
+    attributesOf = element;
+    out.write(someSpace() + name + someSpace() + type.replace("|", space() + "|" + space())
+        + (use == null ? "" : someSpace() + use)
+        + (value == null ? "" : someSpace() + xmlString(value, false)));
   }
 
   @Override
   void writeEntityDeclaration(String name, String value, String publicId, String systemId,
       String notation) throws IOException {
-    node("!entity" + someSpace() + name + (value != null ? space() + string(value)
-        : attributes("notation", notation, "system", systemId, "public", publicId)));
+    node("<!ENTITY" + someSpace() + name.replace("%", "%" + someSpace())
+        + (value != null ? someSpace() + xmlString(value, true) : externalId(publicId, systemId))
+        + (notation == null ? "" : someSpace() + "NDATA" + someSpace() + notation) + space() + ">");
   }
 
   @Override
   void writeNotation(String name, String publicId, String systemId) throws IOException {
-    node("!notation" + someSpace() + name + attributes("system", systemId, "public", publicId));
+    node("<!NOTATION" + someSpace() + name + externalId(publicId, systemId) + space() + ">");
+  }
+
+  private String externalId(String publicId, String systemId) {
+    String quote = systemId != null && systemId.contains("'") || random.nextBoolean() ? "\"" : "'";
+    return (publicId == null ? systemId == null ? "" : someSpace() + "SYSTEM"
+        : someSpace() + "PUBLIC" + someSpace() + '"' + publicId + '"')
+        + (systemId == null ? "" : someSpace() + quote + systemId + quote);
+  }
+
+  /** A value in a declaration, in either kind of quotes. */
+  private String xmlString(String value, boolean entity) {
+    char quote = random.nextBoolean() ? '"' : '\'';
+    boolean refers = !entity || value.indexOf('&') < 0;
+    StringBuilder s = new StringBuilder().append(quote);
+    for (int i = 0; i < value.length(); ) {
+      int c = value.codePointAt(i);
+      boolean reference = entity && c == '&' && value.substring(i).matches("(?s)&[a-z]+;.*");
+      if (c == '\n' && entity && random.nextBoolean()) {
+        s.append(random.nextBoolean() ? "\n" : "\r\n");
+      } else if (!reference && (c == quote || c == '&' || c < 0x20 || c == (entity ? '%' : '<')
+          || XmlChars.needsReference(c, isXml11()) || refers && random.nextInt(6) == 0)) {
+        s.append(random.nextBoolean() ? "&#" + c + ";" : "&#x" + Integer.toHexString(c) + ";");
+      } else {
+        s.appendCodePoint(c);
+      }
+      i += Character.charCount(c);
+    }
+    return s.append(quote).toString();
+  }
+
+  private String lineBreaks(String text) {
+    return random.nextBoolean() ? text : text.replace("\n", random.nextBoolean() ? "\r" : "\r\n");
   }
 }
