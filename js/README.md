@@ -3,7 +3,7 @@
 **More information per byte, but not terse.**
 
 Reads and writes XON (XML Object Notation) and XML, in Node and in a browser. It is one module with
-no dependencies, `xon.js`. [GRAMMAR.md](../spec/GRAMMAR.md) defines version 0.4 of the format, and this
+no dependencies, `xon.js`. [GRAMMAR.md](../spec/GRAMMAR.md) defines version 0.5 of the format, and this
 gives the same bytes as the [Java version](../java).
 
 ```js
@@ -20,7 +20,8 @@ directions. The options are the Java command line's: `tidy`, `minified`, and `at
 `'guess'` (the default), `'one-line'`, `'own-lines'` or a number of characters.
 
 Comments are written as in C. `/* text */` is `<!-- text -->`, and `// text` reads as the same thing. A
-`//` always comes back out as `/* */`, and only `*/` needs an escape, as `*\/`.
+`//` always comes back out as `/* */`, and only `*/` needs an escape, as `*\/`. Processing instructions
+are written as in XML, `<?target data?>`.
 
 On a command line: `node cli.js to-xon --tidy in.xml out.xon`, with `to-xml`, `copy`, `format` and
 `help` as well.

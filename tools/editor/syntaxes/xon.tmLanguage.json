@@ -73,20 +73,58 @@
       ]
     },
     "instruction": {
-      "match": "(\\?)([\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)",
-      "captures": {
-        "1": {
-          "name": "punctuation.definition.instruction.xon"
+      "patterns": [
+        {
+          "name": "meta.tag.preprocessor.xml.xon",
+          "begin": "(<\\?)(xml)(?![\\p{L}\\p{N}\\p{M}_.\\-·])",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.instruction.begin.xon"
+            },
+            "2": {
+              "name": "keyword.other.instruction.xon"
+            }
+          },
+          "end": "\\?>",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.instruction.end.xon"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#attribute"
+            },
+            {
+              "include": "#value"
+            }
+          ]
         },
-        "2": {
-          "name": "keyword.other.instruction.xon"
+        {
+          "name": "meta.tag.preprocessor.xon",
+          "begin": "(<\\?)([\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.instruction.begin.xon"
+            },
+            "2": {
+              "name": "keyword.other.instruction.xon"
+            }
+          },
+          "end": "\\?>",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.instruction.end.xon"
+            }
+          },
+          "contentName": "string.unquoted.instruction.xon"
         }
-      }
+      ]
     },
     "declaration": {
       "patterns": [
         {
-          "match": "(!)(document|doctype|element|attribute|entity|notation)(?![\\p{L}\\p{N}\\p{M}_.\\-·:])",
+          "match": "(!)(doctype|element|attribute|entity|notation)(?![\\p{L}\\p{N}\\p{M}_.\\-·:])",
           "captures": {
             "1": {
               "name": "punctuation.definition.keyword.xon keyword.other.declaration.xon"
@@ -103,7 +141,7 @@
       ]
     },
     "reference": {
-      "match": "(&%?|%)([\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)",
+      "match": "(&|%)([\\p{L}_][\\p{L}\\p{N}\\p{M}_.\\-·]*)",
       "name": "constant.character.entity.xon",
       "captures": {
         "1": {

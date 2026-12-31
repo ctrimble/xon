@@ -146,6 +146,19 @@ test('offers to rewrite comments from before version 0.4', async () => {
   assert.deepEqual(await ask('codeAction', { range, context: { diagnostics: [] } }), []);
 });
 
+test('offers to rewrite what version 0.5 changed, one by one or all at once', async () => {
+  const text = '!document version="1.0"\n!doctype a [ &%p ]\n# "why"\na [ ?php "echo \\"x\\"; " ?q ]\n';
+  await client.open(URI, text);
+  const start = { line: 0, character: 4 };
+  const [one, all, ...none] =
+    await ask('codeAction', { range: { start, end: start }, context: { diagnostics: [] } });
+  assert.deepEqual(none, []);
+  assert.equal(one.title, 'Write it as <?xml …?>');
+  assert.equal(edited(text, one.edit.changes[URI]), text.replace('!document version="1.0"', '<?xml version="1.0"?>'));
+  assert.equal(edited(text, all.edit.changes[URI]),
+    '<?xml version="1.0"?>\n!doctype a [ %p ]\n/*why*/\na [ <?php echo "x"; ?> <?q?> ]\n');
+});
+
 test('the comment key puts lines in a comment and takes them out again', async () => {
   const toggled = async (text, from, to = from) => {
     await client.open(URI, text);

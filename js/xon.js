@@ -805,7 +805,8 @@ class Reader {
 
 // ------------------------------------------------------------------------------- Reading XON
 
-const [OPEN, CLOSE, QUOTE, BACKSLASH] = ['[', ']', '"', '\\'].map(code);
+const [OPEN, CLOSE, QUOTE, BACKSLASH, PERCENT] = ['[', ']', '"', '\\', '%'].map(code);
+const OLD_XML = 'the XML declaration is written <?xml version="1.0"?> in XON, not ';
 
 class XonReader extends Reader {
   constructor(text, handler, layout, evidence = null) {
@@ -875,8 +876,8 @@ class XonReader extends Reader {
     const c = this.peek();
     const shown = this.text[this.pos];
     const parent = this.open[this.open.length - 1];
-    if (this.nextElement || shown === '?' || shown === '!' || shown === '&' || this.atComment()
-      || this.atName()) {
+    if (this.nextElement || shown === '!' || shown === '&' || this.atComment()
+      || this.atInstruction() || this.atName()) {
       if (parent) this.evidence?.child(parent.indent, this.space, parent.startsLine);
       this.node(shown);
       return true;
@@ -886,6 +887,7 @@ class XonReader extends Reader {
         + ' its children in [ ]');
     }
     if (shown === '#') throw this.hashError();
+    if (shown === '?') throw this.oldInstruction();
     if (shown === '=') {
       throw this.error("expected a node but found '='. Attributes go right after their element's"
         + ' name');
@@ -924,7 +926,7 @@ class XonReader extends Reader {
     if (this.nextElement) return this.element();
     switch (shown) {
       case '/': return this.comment();
-      case '?': return this.instruction();
+      case '<': return this.instruction();
       case '!': return this.prolog();
       case '&': return this.entity();
       default: return this.element();
@@ -953,10 +955,25 @@ class XonReader extends Reader {
     const end = this.commentEnd(start);
     const stop = end < 0 ? this.text.length : toLineEnd ? end : end - 2;
     this.pos += 2;
+    const result = this.raw(stop, !toLineEnd);
+    if (end < 0) {
+      throw this.error(`the comment that opened on line ${this.whereAt(start).line} never closes`);
+    }
+    if (!toLineEnd) {
+      this.pos = end;
+      return result;
+    }
+    // What stands after // means the same as between the marks with a space on each side.
+    const trimmed = result.replace(/^[ \t]+|[ \t]+$/g, '');
+    return trimmed === '' ? '' : ` ${trimmed} `;
+  }
+
+  /** The text of a comment or an instruction up to there, with a comment's escapes resolved. */
+  raw(stop, escapes) {
     let result = '';
     while (this.pos < stop) {
       const c = this.next();
-      if (c === 0x0d) { // Only the text between the marks can have a line break.
+      if (c === 0x0d) {
         if (this.peek() === 0x0a) this.next();
         result += '\n';
         continue;
@@ -968,7 +985,7 @@ class XonReader extends Reader {
         if (!isLow(low)) throw this.error('half of a surrogate pair');
         result += String.fromCharCode(low);
       }
-      if (c === 0x2a && !toLineEnd) { // In a star, backslashes and a slash, one backslash is an escape.
+      if (c === 0x2a && escapes) { // In a star, backslashes and a slash, one backslash is an escape.
         let i = this.pos;
         while (this.text[i] === '\\') i++;
         if (i > this.pos && this.text[i] === '/') {
@@ -977,16 +994,7 @@ class XonReader extends Reader {
         }
       }
     }
-    if (end < 0) {
-      throw this.error(`the comment that opened on line ${this.whereAt(start).line} never closes`);
-    }
-    if (!toLineEnd) {
-      this.pos = end;
-      return result;
-    }
-    // What stands after // means the same as between the marks with a space on each side.
-    result = result.replace(/^[ \t]+|[ \t]+$/g, '');
-    return result === '' ? '' : ` ${result} `;
+    return result;
   }
 
   /** Where the comment that opens there ends, or -1 if it never closes. */
@@ -1047,26 +1055,58 @@ class XonReader extends Reader {
     return space;
   }
 
+  /** Whether an instruction opens here. Nothing else has this character. */
+  atInstruction() {
+    return this.text.startsWith('<?', this.pos);
+  }
+
+  atInstructionEnd() {
+    return this.text.startsWith('?>', this.pos);
+  }
+
   instruction() {
-    this.pos++;
+    const start = this.pos;
+    this.pos += 2;
     const target = this.ncName('a processing instruction target');
-    this.inside();
-    if (this.peek() !== QUOTE) {
-      throw this.error(`the processing instruction '${target}' needs its data in quotes, even when`
-        + ' that is empty');
+    if (target === 'xml') {
+      this.documentProperties();
+      return;
     }
-    const data = this.value();
+    if (this.whitespace() === '' && !this.atInstructionEnd()) {
+      throw this.error(`expected whitespace or '?>' after '${target}' but found ${this.show()}`);
+    }
+    const end = this.text.indexOf('?>', this.pos);
+    const data = this.raw(end < 0 ? this.text.length : end, false);
+    if (end < 0) {
+      throw this.error(
+        `the instruction that opened on line ${this.whereAt(start).line} never closes`);
+    }
+    this.pos = end + 2;
     this.reject(instructionProblem(target, data, this.xml11));
     this.send('processingInstruction', target, data);
   }
 
-  entity() {
+  /** The mistake of writing an instruction as before version 0.5, with only a question mark. */
+  oldInstruction() {
+    const start = this.pos;
     this.pos++;
-    const name = this.inDoctype ? this.entityName() : this.ncName('an entity name');
+    const xml = this.atName() && this.ncName('') === 'xml';
+    this.pos = start;
+    return this.error(xml ? OLD_XML + '?xml'
+      : 'an instruction is written <?target data?> in XON, not ?target "data"');
+  }
+
+  entity() {
+    const parameter = this.peek() === PERCENT;
+    this.pos++;
+    if (this.inDoctype && !parameter && this.peek() === PERCENT) {
+      throw this.error('a reference to a parameter entity is written %name in XON, not &%name');
+    }
+    const name = (parameter ? '%' : '') + this.ncName('an entity name');
     if (this.inDoctype) {
-      if (!name.startsWith('%')) {
+      if (!parameter) {
         throw this.error(
-          'a reference among the declarations is to a parameter entity, like &%name');
+          'a reference among the declarations is to a parameter entity, like %name');
       }
       this.undeclaredEntitiesAllowed = !this.standalone;
     } else if (this.open.length === 0) {
@@ -1083,13 +1123,11 @@ class XonReader extends Reader {
   prolog() {
     if (this.evidence) this.doctypeIndent = this.indentAt(this.pos);
     this.pos++;
-    const keyword = this.ncName("'document' or 'doctype'");
-    if (keyword === 'document') {
-      this.documentProperties();
-      return;
-    }
+    const keyword = this.ncName("'doctype'");
     if (keyword !== 'doctype') {
-      throw this.error(`expected '!document' or '!doctype' but found '!${keyword}'`);
+      throw this.error(keyword === 'document'
+        ? OLD_XML + '!document'
+        : `expected '!doctype' but found '!${keyword}'`);
     }
     if (this.seenDoctype || this.seenRoot) {
       throw this.error(this.seenRoot
@@ -1111,14 +1149,21 @@ class XonReader extends Reader {
     this.send('endDTD');
   }
 
+  /** Reads what follows <?xml, which is attributes as in an element. */
   documentProperties() {
-    if (!this.first) {
-      throw this.error('!document goes before everything else, and only once');
+    if (!this.first || this.inDoctype) {
+      throw this.error('<?xml goes before everything else, and only once');
     }
-    const properties = this.options('!document', 'version', 'encoding', 'standalone');
+    const properties = this.options('<?xml', 'version', 'encoding', 'standalone');
     this.reject(documentProblem(...properties));
     this.xml11 = properties[0] === '1.1';
     this.standalone = properties[2] === 'yes';
+    if (this.nextElement || !this.atInstructionEnd()) {
+      throw this.error("expected '?>' after the attributes of <?xml but found "
+        + (this.nextElement ? `'${this.nextElement.qName}'` : this.show()));
+    }
+    this.pos += 2;
+    this.spaceSkipped = false;
     if (properties.some((p) => p !== null)) this.send('declaration', ...properties);
   }
 
@@ -1134,9 +1179,14 @@ class XonReader extends Reader {
         this.comment();
         continue;
       }
+      if (this.atInstruction()) {
+        this.instruction();
+        continue;
+      }
       switch (this.text[this.pos]) {
         case '#': throw this.hashError();
-        case '?': this.instruction(); break;
+        case '?': throw this.oldInstruction();
+        case '%':
         case '&': this.entity(); break;
         case '!': this.declaration(); break;
         case ']': this.pos++; return;
@@ -1208,7 +1258,7 @@ class XonReader extends Reader {
   }
 
   entityName() {
-    if (this.peek() !== 0x25) return this.ncName('an entity name');
+    if (this.peek() !== PERCENT) return this.ncName('an entity name');
     this.pos++;
     return '%' + this.ncName('an entity name');
   }
@@ -2481,8 +2531,8 @@ const [NAME, VALUE, TEXT, OTHER] = ['name', 'value', 'text', 'other'];
  * that there was a blank line between two nodes.
  *
  * An empty element has no brackets, so text after one looks at a glance as if it belonged to it. The
- * writer's own layout therefore starts a line for text that follows an empty element, a comment or
- * a processing instruction, unless that text is a line break that indents the XML.
+ * writer's own layout therefore starts a line for text that follows an empty element or a comment,
+ * unless that text is a line break that indents the XML.
  */
 export class XonWriter extends Serializer {
   constructor(options = {}) {
@@ -2524,7 +2574,10 @@ export class XonWriter extends Serializer {
   }
 
   writeDeclaration(version, encoding, standalone) {
-    this.leafWithOptions('!document', { version, encoding, standalone });
+    this.beginChild('node', OTHER);
+    this.start('<?xml', present({ version, encoding, standalone }), false);
+    this.out.write('?>');
+    this.last = OTHER;
   }
 
   writeStart(name, attributes) {
@@ -2557,12 +2610,14 @@ export class XonWriter extends Serializer {
   }
 
   writeInstruction(target, data) {
-    this.leaf('?' + target, quoted(data, false));
+    this.beginChild('node', OTHER);
+    this.out.write(`<?${target}${data === '' ? '' : ' ' + data}?>`);
+    this.last = OTHER;
   }
 
   writeEntity(name) {
     this.beginChild(name.startsWith('%') ? 'node' : 'reference', OTHER);
-    this.out.write('&' + name);
+    this.out.write(name.startsWith('%') ? name : '&' + name);
     this.last = NAME;
   }
 

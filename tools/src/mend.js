@@ -8,9 +8,11 @@
 import {
   hex, isChar, isSpace, needsReference, documentProblem, externalIdProblem, DtdSyntax,
 } from './chars.js';
-import { CLOSE, END, Mistake, OPEN, QUOTE, Reader, declaredPrefix } from './read.js';
 import {
-  comment, commentValue, isComment, isStray, lineComment, lineEnd, skipSpace, spansLines,
+  CLOSE, END, MISPLACED_XML, Mistake, OLD_INSTRUCTION, OLD_PARAMETER, OLD_XML, OPEN, PROPERTIES, QUOTE, Reader, declaredPrefix,
+} from './read.js';
+import {
+  comment, commentValue, isComment, isInstruction, isParameter, isStray, lineComment, lineEnd, skipSpace, spansLines,
 } from './ahead.js';
 import { Placement, Quotes, bareValueEnd, contentEnd, indentation } from './repair.js';
 
@@ -105,7 +107,8 @@ class Mender extends Reader {
     switch (this.text[start]) {
       case undefined: return false;
       case '#': return this.comment();
-      case '?': return this.instruction();
+      case '<': return isInstruction(this.text, start) ? this.instruction() : this.dropStray();
+      case '?': return this.oldInstruction();
       case '&': return this.entity();
       case '!': return this.prolog();
       case '"': {
@@ -141,12 +144,16 @@ class Mender extends Reader {
     }
   }
 
+  isStray(offset) {
+    return isStray(this.text, offset, this.inDoctype);
+  }
+
   /** Drops characters that start nothing, up to the next that may start something. */
   dropStray() {
     const start = this.pos;
     do {
       this.pos++;
-    } while (isStray(this.text, this.pos) && !this.atName());
+    } while (this.isStray(this.pos) && !this.atName());
     const dropped = this.text.slice(start, this.pos);
     this.slip(dropped === ',' ? 'children are separated by whitespace, not commas'
       : dropped.startsWith('*/') ? "this '*/' closes nothing. A comment ends at the first '*/', so it"
@@ -241,6 +248,7 @@ class Mender extends Reader {
     if (old) {
       old.end = this.pos;
       old.replacement = comment(legal);
+      old.title = 'Write it as /* */';
       if (/^.{1,60}$/.test(old.replacement)) {
         old.message = `a comment is written ${old.replacement} in XON, not with a '#'`;
       }
@@ -296,35 +304,99 @@ class Mender extends Reader {
   }
 
   instruction() {
+    const start = this.pos;
+    const end = this.ahead.instructionEnd(start);
+    this.pos += 2;
+    if (!this.atName()) {
+      this.slip("'<?' needs a name right after it", start, start + 2);
+      this.pos = end < 0 ? this.pos : end;
+      return true;
+    }
+    const target = this.ncName('a processing instruction target');
+    if (target === 'xml') {
+      if (this.first && !this.inDoctype) this.documentProperties(start, true);
+      else this.dropDeclaration(start, true);
+      return true;
+    }
+    let data;
+    if (end >= 0) {
+      data = this.rawTo(end - 2);
+      this.pos = end;
+    } else {
+      const more = /[[\]=]/.test(this.text.slice(this.pos));
+      const stop = more ? contentEnd(this.text, this.pos) : this.text.length;
+      const { line } = this.lines.at(start);
+      this.slip(`the instruction that opened on line ${line + 1} never closes`, start, stop)
+        .repairedAt = stop;
+      this.cutOff ||= !more;
+      data = this.rawTo(stop).replace(/[ \t\n]+$/, '');
+    }
+    if (/^[^ \t\r\n]/.test(data)) {
+      this.report(`an instruction needs whitespace between its target '${target}' and its data`,
+        start, this.pos);
+    }
+    this.deliverInstruction(start, target, data);
+    return true;
+  }
+
+  /** Reads an instruction as it was before version 0.5, or one without its '<'. */
+  oldInstruction() {
     const start = this.pos++;
     if (!this.atName()) {
       this.slip("'?' needs a name right after it", start);
       return true;
     }
     const target = this.ncName('a processing instruction target');
-    const after = this.pos;
-    if (this.text.charCodeAt(this.ahead.skipComments(after)) === QUOTE) this.inside();
-    let value = '';
-    if (this.peek() === QUOTE) {
-      value = this.value();
-    } else {
-      this.slip(`the processing instruction '${target}' needs its data in quotes, even when that is`
-        + ' empty', start, after);
-      this.pos = after;
-    }
-    if (target.toLowerCase() === 'xml') {
-      this.report(`the processing instruction target '${target}' is reserved by XML`, start, this.pos);
+    if (target === 'xml') {
+      if (this.first && !this.inDoctype) this.oldDeclaration(start, '?xml');
+      else this.dropDeclaration(start, false);
       return true;
     }
-    const legal = this.withoutReferences(
-      value.replaceAll('\r', '\n').replaceAll('?>', '? >').replace(/^[ \t\n]+/, ''));
-    if (legal !== value) {
-      this.report(`the data of '${target}' holds something that XML can't, like "?>" or a space at its`
-        + ' start', start, this.pos);
+    const after = this.pos;
+    const old = this.report(OLD_INSTRUCTION, start, after);
+    const end = this.instructionEndOnLine(after);
+    let data = '';
+    if (end >= 0) {
+      data = this.rawTo(end);
+      this.pos = end + 2;
+    } else {
+      if (this.text.charCodeAt(this.ahead.skipComments(after)) === QUOTE) this.inside();
+      if (this.peek() === QUOTE) data = this.value();
+      else this.pos = after;
+    }
+    const written = this.deliverInstruction(start, target, data);
+    if (written !== null) {
+      old.end = this.pos;
+      old.replacement = written;
+      old.title = 'Write it as <?…?>';
+      if (/^.{1,60}$/.test(written)) {
+        old.message = `an instruction is written ${written} in XON, not ?target "data"`;
+      }
+    }
+    return true;
+  }
+
+  /** The text of an instruction up to there. */
+  rawTo(stop) {
+    const raw = this.text.slice(this.pos, stop).replace(/\r\n?/g, '\n');
+    this.pos = stop;
+    return this.legal(raw, stop);
+  }
+
+  /** Gives the instruction as it should be written, or null if there can't be one. */
+  deliverInstruction(start, target, data) {
+    if (target.toLowerCase() === 'xml') {
+      this.report(`the processing instruction target '${target}' is reserved by XML`, start, this.pos);
+      return null;
+    }
+    const written = data.replaceAll('\r', '\n').replace(/^[ \t\n]+/, '');
+    const legal = this.withoutReferences(written.replaceAll('?>', '? >'));
+    if (legal !== written) {
+      this.report(`the data of '${target}' holds something that XML can't, like "?>"`, start, this.pos);
     }
     this.placeComments();
     this.deliver('instruction', start, { target, value: legal });
-    return true;
+    return `<?${target}${legal === '' ? '' : ` ${legal}`}?>`;
   }
 
   withoutReferences(text) {
@@ -335,8 +407,9 @@ class Mender extends Reader {
 
   entity() {
     const start = this.pos++;
-    const parameter = this.text[this.pos] === '%';
-    if (parameter) this.pos++;
+    const old = this.text[start] === '&' && this.text[this.pos] === '%';
+    const parameter = old || this.text[start] === '%';
+    if (old) this.pos++;
     if (!this.atName()) {
       this.slip("'&' needs a name right after it", start);
       return true;
@@ -349,10 +422,13 @@ class Mender extends Reader {
     }
     if (this.inDoctype) {
       if (parameter) {
+        if (old) {
+          this.report(OLD_PARAMETER, start, end, { replacement: `%${name}`, title: `Write it as %${name}` });
+        }
         this.undeclaredEntitiesAllowed = !this.standalone;
         this.add('reference', start, { name: `%${name}`, value: null });
       } else {
-        this.report('a reference among the declarations is to a parameter entity, like &%name',
+        this.report('a reference among the declarations is to a parameter entity, like %name',
           start, end);
       }
       return true;
@@ -382,14 +458,12 @@ class Mender extends Reader {
     const start = this.pos++;
     const keyword = this.atName() ? this.ncName('') : '';
     const end = this.pos;
-    if (keyword === 'document') {
+    if (keyword === 'document') { // As it was before version 0.5.
       if (this.first) {
-        this.documentProperties(start);
-        return true;
+        this.oldDeclaration(start, '!document');
+      } else {
+        this.dropDeclaration(start, false);
       }
-      this.report('!document goes before everything else, and only once', start, end);
-      this.whitespace();
-      this.attributes();
       return true;
     }
     const beforeRoot = !this.placement.root;
@@ -399,13 +473,60 @@ class Mender extends Reader {
       return true;
     }
     this.report(keyword !== 'doctype'
-      ? `expected '!document' or '!doctype' but found '!${keyword}'`
+      ? `expected '!doctype' but found '!${keyword}'`
       : this.seenDoctype ? 'a second doctype'
         : beforeRoot ? "a doctype needs the root element's name"
           : 'the doctype goes before the root element', start, end);
     this.skipDeclaration(start);
     if (this.text.charCodeAt(skipSpace(this.text, this.pos)) === OPEN) this.skipBlock();
     return true;
+  }
+
+  /** Reads the XML declaration as it was before version 0.5, with no end of its own. */
+  oldDeclaration(start, written) {
+    const from = this.pos;
+    const old = this.report(OLD_XML + written, start, from);
+    this.documentProperties(start, false);
+    old.end = this.top.children.at(-1).end;
+    old.replacement = `<?xml${this.text.slice(from, old.end).replace(/\?>$/, '').trimEnd()}?>`;
+    old.title = 'Write it as <?xml …?>';
+  }
+
+  /** Drops a <?xml that isn't the first thing, with all that belongs to it. */
+  dropDeclaration(start, closes) {
+    this.report(MISPLACED_XML, start, this.pos);
+    this.attributes();
+    this.closeDeclaration(closes);
+  }
+
+  /**
+   * Reads the end of <?xml, and drops what is in front of that on the line. `closes` is whether it
+   * should have one, as it does unless it is written in an old way.
+   */
+  closeDeclaration(closes) {
+    const from = this.here();
+    const end = !this.nextElement && this.atInstructionEnd() ? from
+      : this.lines.at(from).line === this.lines.at(this.headerEnd).line
+        ? this.instructionEndOnLine(from) : -1;
+    if (end < 0) {
+      if (closes) {
+        this.report("the '?>' of <?xml is missing", Math.max(0, this.headerEnd - 1), this.headerEnd,
+          { place: this.headerEnd });
+      }
+      return;
+    }
+    const rest = this.nextElement ? this.nextElement.name.start : from;
+    if (rest < end) this.report('<?xml has only attributes', rest, end);
+    this.nextElement = null;
+    this.pos = end + 2;
+  }
+
+  /** Where on this line there is a ?> that no other instruction has, or -1. */
+  instructionEndOnLine(from) {
+    const line = this.text.slice(from, lineEnd(this.text, from));
+    const end = line.indexOf('?>');
+    const other = line.indexOf('<?');
+    return end < 0 || (other >= 0 && other < end) ? -1 : from + end;
   }
 
   /** Skips the names on the line that this started on, and any attributes and strings after them. */
@@ -426,7 +547,7 @@ class Mender extends Reader {
         this.pos++;
         this.attributeValue(name);
       } else if (this.lines.at(next).line === line
-        && (isStray(text, next) || (text[next] === '&' && this.inDoctype))) {
+        && (this.isStray(next) || (this.inDoctype && '&%'.includes(text[next])))) {
         this.pos = next + 1;
       } else {
         return;
@@ -448,15 +569,20 @@ class Mender extends Reader {
         this.readComment();
         continue;
       }
+      const end = this.ahead.instructionEnd(this.pos);
+      if (end > 0) {
+        this.pos = end;
+        continue;
+      }
       this.pos++;
       if (c === OPEN) depth++;
       if (c === CLOSE && --depth === 0) return;
     }
   }
 
-  documentProperties(start) {
-    const { attributes, values } =
-      this.options('!document', ['version', 'encoding', 'standalone']);
+  documentProperties(start, closes) {
+    const nameEnd = this.pos;
+    const { attributes, values } = this.options('<?xml', PROPERTIES);
     const end = this.headerEnd;
     const alone = [
       documentProblem(values[0], null, null), documentProblem('1.0', values[1], null),
@@ -473,7 +599,10 @@ class Mender extends Reader {
       this.report(problem, start, Math.max(end, start + 1), { place: end });
       values[0] = '1.0';
     }
-    this.properties(start, attributes, values);
+    this.closeDeclaration(closes);
+    this.properties(start, attributes, values,
+      this.nextElement || !this.text.startsWith('?>', this.pos - 2)
+        ? attributes.at(-1)?.end ?? nameEnd : this.pos);
   }
 
   doctype(start) {
@@ -519,7 +648,9 @@ class Mender extends Reader {
       case '/':
         return isComment(this.text, start) ? this.comment() : this.dropStray();
       case '#': return this.comment();
-      case '?': return this.instruction();
+      case '<': return isInstruction(this.text, start) ? this.instruction() : this.dropStray();
+      case '?': return this.oldInstruction();
+      case '%': return isParameter(this.text, start) ? this.entity() : this.dropStray();
       case '&': return this.entity();
       case '!':
         this.entityBeingDeclared = null;
@@ -669,7 +800,7 @@ class Mender extends Reader {
           attributes.push(attribute);
           names.add(name.text);
         }
-      } else if (isStray(this.text, this.pos) && c !== '=') {
+      } else if (this.isStray(this.pos) && c !== '=') {
         this.dropStray();
       } else if (this.isStrayBeforeAttribute(c)) {
         this.slip(`'${c}' doesn't belong in front of an attribute`);
@@ -815,6 +946,7 @@ class Mender extends Reader {
 
   string(kind) {
     const start = this.pos;
+    this.quotes.inDoctype = this.inDoctype;
     const { end, closed } = this.quotes.end(start, kind, this.top.repairs.length > 0);
     this.pos++;
     if (end < 0) {

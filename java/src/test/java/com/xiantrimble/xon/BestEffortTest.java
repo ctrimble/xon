@@ -58,7 +58,7 @@ class BestEffortTest {
       "a[\"\\u00\"]~a[\"\\\\u00\"]~unknown escape",
       "a[\"\\u0001\"]~a[\"\ufffd\"]~can't appear in XML",
       "a[\"\\ud83d\"]~a[\"\ufffd\"]~can't appear in XML",
-      "!document version=\"1.1\" a[\"\u0001\"]~!document version=\"1.1\" a[\"\\u0001\"]~escaped",
+      "<?xml version=\"1.1\"?> a[\"\u0001\"]~<?xml version=\"1.1\"?>a[\"\\u0001\"]~escaped",
       "a x='1' y=\"2\"~a x=\"1\" y=\"2\"~double quotes",
       "a x=1 y=2px~a x=\"1\" y=\"2px\"~double quotes",
       "a x=1\" y=\"2\"~a x=\"1\" y=\"2\"~double quotes",
@@ -87,7 +87,7 @@ class BestEffortTest {
       "!doctype a[#\"c\"]a~!doctype a[/*c*/]a~written /* text */",
       "a[/*x--y-*/]~a[/*x- -y- */]~XML can't",
       "a // ---\n~a/* - - - */~XML can't",
-      "!document version=\"1.1\" a[/*\u0001*/]~!document version=\"1.1\" a[/*\ufffd*/]~XML can't",
+      "<?xml version=\"1.1\"?> a[/*\u0001*/]~<?xml version=\"1.1\"?>a[/*\ufffd*/]~XML can't",
       "a[/ b * c]~a[b c]~starts nothing",
       "a[/*c*/ */ b]~a[/*c*/b]~starts nothing",
       "a[b[/*  why ]\nc]~a[b[/* why */]c]~never closes. Read as the rest of the line",
@@ -99,14 +99,35 @@ class BestEffortTest {
       "a[b/*c*/{d}]~a[/*c*/b[d]]~Moved in front",
       "a[b x/*c*/=/*d*/\"1\"]~a[/*c*//*d*/b x=\"1\"]~Moved in front",
       "a[/*c*/x=\"1\" b]~/*c*/a x=\"1\"[b]~Moved in front",
-      "a[?p/*c*/\"d\"]~a[/*c*/?p\"d\"]~Moved in front",
-      "!document/*c*/version=\"1.0\" a~!document version=\"1.0\"/*c*/a~Moved in front",
+      "a[?p/*c*/\"d\"]~a[/*c*/<?p d?>]~Moved in front",
+      "<?xml/*c*/version=\"1.0\"?> a~<?xml version=\"1.0\"?>/*c*/a~Moved in front",
       "!doctype/*c*/a//d\n[]a~/*c*//* d */!doctype a a~Moved in front",
       "!doctype a[!element a/*c*/\"ANY\"]a~!doctype a[/*c*/!element a\"ANY\"]a~Moved in front",
       "!doctype a!doctype b[/*]*/!element b\"ANY\"]a~!doctype a a~a second doctype",
-      "a[?p]~a[?p\"\"]~even when that is empty",
-      "a[?p \" x?>y\"]~a[?p\"x? >y\"]~XML can't",
-      "a[?xml \"x\" b]~a[b]~reserved",
+      "a[?p]~a[<?p?>]~an instruction is written <?target data?>",
+      "a[?p \" x\n?>y \\\"z\\\"\"]~a[<?p x\n? >y \"z\"?>]~XML can't",
+      "a[?p x=\"1\"?>b]~a[<?p x=\"1\"?>b]~an instruction is written <?target data?>",
+      "a[?p b] <?q?>~a[<?p?>b]<?q?>~an instruction is written <?target data?>",
+      "a[<? p x?>b]~a[b]~needs a name right after it",
+      "a[<?p/x?>b]~a[<?p /x?>b]~needs whitespace",
+      "a[\n<?p x \nb]~a[<?p x?>b]~the rest of the line",
+      "a <?p x \n~a<?p x?>~the rest of the document",
+      "a[<?p \u0001?>]~a[<?p \ufffd?>]~can't appear in XML",
+      "!foo [ <?p ]?> x ] a~a~means nothing here",
+      "a[<?XML x?> b]~a[b]~reserved",
+      "a[<?xml version=\"1.0\"?> b]~a[b]~before everything else",
+      "!doctype a[<?xml version=\"1.0\"?> <?p?>]a~!doctype a[<?p?>]a~before everything else",
+      "?xml version=\"1.0\" a~<?xml version=\"1.0\"?>a~written <?xml version=\"1.0\"?> in XON, not ?xml",
+      "?xml version=\"1.0\"?> a~<?xml version=\"1.0\"?>a~written <?xml version=\"1.0\"?> in XON, not ?xml",
+      "<?xml version=\"1.0\"\na~<?xml version=\"1.0\"?>a~is missing. Added",
+      "<?xml version=\"1.0\" a [ ]~<?xml version=\"1.0\"?>a~is missing. Added",
+      "<?xml version=\"1.0?>\na x=\"1\"~<?xml version=\"1.0\"?>a x=\"1\"~closing quote of this string is missing",
+      "<?xml version='1.0' b c?>a~<?xml version=\"1.0\"?>a~has only attributes",
+      "a[<?xml version=\"1.0\" b c?>d]~a[d]~has only attributes",
+      "!document version=\"1.1\" a~<?xml version=\"1.1\"?>a~written <?xml version=\"1.0\"?> in XON, not !document",
+      "!doctype a[!entity %p\"\"&%p]a~!doctype a[!entity %p\"\"%p]a~written %name in XON",
+      "!doctype a[!entity %p\"\"%p;%]a~!doctype a[!entity %p\"\"%p]a~has no ';'",
+      "a !document version=\"1.0\"~a~before everything else",
       "a[? b]~a[b]~right after it",
       "a[\"x\" &amp; \"y\"]~a[\"x&y\"]~XML's way",
       "a[&lt &gt &quot &apos]~a[\"<>\\\"'\"]~XML's way",
@@ -120,13 +141,13 @@ class BestEffortTest {
       "a] x=\"1\"[b]~a x=\"1\"[b]~in front of an attribute",
       "a[b ! x=\"1\" ? y=\"2\"]~a[b x=\"1\" y=\"2\"]~in front of an attribute",
       // The prolog
-      "/*c*/!document version=\"1.0\" a~/*c*/a~before everything else",
+      "/*c*/<?xml version=\"1.0\"?> a~/*c*/a~before everything else",
       "!doctype a[!element a\"ANY\"]!doctype b[!element b\"ANY\"]a~!doctype a[!element a\"ANY\"]a~a second doctype",
       "a[!doctype a[!element a\"ANY\"]b]~a[b]~before the root",
       "a[!foo bar=\"1\" [b[c]] d]~a[d]~means nothing here",
-      "!document version=\"3\" standalone=\"no\" a~!document version=\"1.0\" standalone=\"no\" a~version is",
-      "!document version=\"1.0\" encoding=\"?\" a~!document version=\"1.0\" a~not an encoding name",
-      "!document version=\"1.0\" foo=\"1\" a~!document version=\"1.0\" a~has no 'foo'",
+      "<?xml version=\"3\" standalone=\"no\"?> a~<?xml version=\"1.0\" standalone=\"no\"?>a~version is",
+      "<?xml version=\"1.0\" encoding=\"?\"?> a~<?xml version=\"1.0\"?>a~not an encoding name",
+      "<?xml version=\"1.0\" foo=\"1\"?> a~<?xml version=\"1.0\"?>a~has no 'foo'",
       "!doctype a public=\"p\" a~!doctype a a~system identifier",
       "!doctype~document~needs the root element's name",
       "!doctype a[!element a\"(b\" !element b\"ANY\"]a~!doctype a[!element b\"ANY\"]a~is dropped",
@@ -349,7 +370,7 @@ class BestEffortTest {
   /** Strings side by side after one that isn't text. */
   @Test
   void validStringsStayTheSame() throws Exception {
-    for (String valid : List.of("a[/*\n*/ \"\"\"\n\"]", "a[?p\"z\n\" \"x\"\"\n\"\"y\"b]",
+    for (String valid : List.of("a[/*\n*/ \"\"\"\n\"]", "a[<?p z\n?> \"x\"\"\n\"\"y\"b]",
         "a[b x=\"\n\" \"\"\"\n\"]", "!doctype a[!element a\"\nANY\"!entity e\"\n\"]a[\"x\"\"\n\"]")) {
       assertEquals(everything(valid, false), everything(valid, true));
     }
@@ -459,10 +480,10 @@ class BestEffortTest {
   }
 
   static final List<String> SMALL = List.of(
-      "a x=\"1\" xmlns:p=\"u\" [\n  p:b [ \"t\\n\" em [ \"u\" ] ]\n  /*c*/ ?p \"d\" br\n  \"v\"\n]\n",
-      "!document version=\"1.0\"\n!doctype a system=\"s\" [\n  !element a \"(b|c)*\"\n"
+      "a x=\"1\" xmlns:p=\"u\" [\n  p:b [ \"t\\n\" em [ \"u\" ] ]\n  /*c*/ <?p d?> br\n  \"v\"\n]\n",
+      "<?xml version=\"1.0\"?>\n!doctype a system=\"s\" [\n  !element a \"(b|c)*\"\n"
           + "  !attribute a x type=\"ID\" use=\"#IMPLIED\"\n  !entity e \"t\"\n  !entity f system=\"g\"\n"
-          + "  !entity %p \"q\"\n  &%p\n  !notation n public=\"m\"\n]\na [ &f ]",
+          + "  !entity %p \"q\"\n  %p\n  !notation n public=\"m\"\n]\na [ &f ]",
       "a[b[\"x\"c d=\"\"]\"two\nlines\"]",
       "// one\na x=\"1\" [ // \"two\" [\n  /* thr*\\/ee\n */ b /*\"*/ \"t\" // ] *\\/\n]\n/**/");
 

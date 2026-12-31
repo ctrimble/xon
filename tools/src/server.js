@@ -163,7 +163,10 @@ export class Server {
     }
   }
 
-  /** Offers to turn comments from before version 0.4, # "text", into what they are now. */
+  /**
+   * Offers to turn what earlier versions wrote, # "text" for a comment and !document for ?xml, into
+   * what it is now.
+   */
   fixes({ textDocument, range: asked, context }) {
     if (context?.only && !context.only.some((k) => k === '' || k === 'quickfix')) return [];
     const { uri } = textDocument;
@@ -179,8 +182,11 @@ export class Server {
         range: this.range(tree, r.start, r.end), newText: r.replacement,
       })) } },
     });
-    const actions = [action('Write it as /* */', here, { isPreferred: true })];
-    if (old.length > here.length) actions.push(action('Write all # comments in this file as /* */', old));
+    const actions = [...new Set(here.map((r) => r.title))].map((title) =>
+      action(title, here.filter((r) => r.title === title), { isPreferred: true }));
+    if (old.length > here.length) {
+      actions.push(action('Write everything in this file as version 0.5 does', old));
+    }
     return actions;
   }
 

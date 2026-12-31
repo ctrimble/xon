@@ -30,7 +30,8 @@ up to the end of the file, or for 65,536 characters, the string stands.
 1. **Where it does now,** if it closes at all.
 2. **At the end of its first line,** if it holds a line break or never closes. Leave out a comment there,
    if it comes after whitespace or a bracket, ends on that line and has nothing after it. Then leave out
-   whitespace, a `[`, and any `]` that has no `[` in the string.
+   whitespace, a `[`, and any `]` that has no `[` in the string. Then leave out a `?>` that no `<?` on the
+   line goes with, as in `<?xml version="1.0?>`.
 3. **In front of any brackets at its end:** `id="dune [ ` becomes `dune`.
 4. **In front of `name =` or `name [` at its end,** and any `]` before that: `id="dune pages=` becomes
    `dune`, and `"Dune ] author [ ` becomes `Dune`.
@@ -45,10 +46,11 @@ If no quote follows at all, and what is left has no `[`, `]` or `=` in it, the f
 the string, and the string runs to the end.
 
 "Which token follows which" is: a `[` only after a name or an attribute, an `=` only after a name that
-can be an attribute, a string after `=` and `?target`, whitespace between a value and a name or a string,
-no comment that never closes, and no character that starts nothing. A comment counts as one token,
-whatever is in it, and after it comes no `[` and no attribute. When comparing places, a value without
-quotes is fine, and so is a `#`, with what it is read as in section 2.
+can be an attribute, a string after `=`, whitespace between a value and a name or a string, no comment or
+instruction that never closes, and no character that starts nothing. A comment or an instruction counts
+as one token, whatever is in it, and after it comes no `[` and no attribute. A `?>` is fine where an
+attribute could be, as the end of `<?xml`. When comparing places, a value without quotes is fine, and so
+are a `#`, a `?target` and a `&%name`, with what they are read as in section 2.
 Escapes, namespaces and the balance of brackets don't count.
 
 ## 2. Small mistakes
@@ -74,12 +76,17 @@ Each of these is settled where it stands.
 | `p:` with no name after it | `p` |
 | `# "text"`, as comments were before version 0.4 | `/*text*/` |
 | Any other `#` | The rest of the line is a comment, as after `//` |
-| Comment inside an element's start, or inside a declaration or an instruction | It goes in front, in its order. See below |
+| Comment inside an element's start, or inside a declaration or `<?xml ?>` | It goes in front, in its order. See below |
 | `/*` that never closes | If a `[`, `]` or `=` comes after it, the rest of its line is the comment, less any brackets at its end as in place 2 for strings. Otherwise the file was cut off inside it, and the rest of the file is. Either way its text gets one space on each side, as after `//` |
 | `--` in a comment, or `-` at its end | `- -`, and a space at the end |
-| `?target` without a string | `?target ""` |
-| `?>` in an instruction, whitespace at its start | `? >`, and the whitespace dropped |
-| `?xml` | Dropped |
+| `?target "data"`, as instructions were before version 0.5 | `<?target data?>`. Without a string, `<?target?>` |
+| `?target data?>`, where only the `<` is missing | `<?target data?>`, if the `?>` is on the same line with no `<?` in front of it |
+| `?>` in the string of a `?target`, whitespace at its start | `? >`, and the whitespace dropped |
+| `<?target` that never closes | As for `/*`: the rest of the line or the rest of the file, less the whitespace at its end |
+| `<?target/data?>`, no whitespace after the target | Read as if it were there |
+| `<?` with no name after it | Dropped, up to its `?>` if it has one |
+| Target `XML`, or `xml` in another mix of capitals | Dropped |
+| `&%name` in a DOCTYPE, as before version 0.5 | `%name` |
 | `&amp`, `&lt`, `&gt`, `&quot`, `&apos` | The character, as text |
 | Any other `&name` that isn't declared, or that stands for text | The text `&name;`. If its declaration was dropped, that isn't reported again |
 | `;` after a reference | Dropped |
@@ -99,21 +106,24 @@ the element hasn't been sent yet, and the comments go out first.
 - `p // why` with a `[` on the next line becomes `/* why */ p [`.
 - `a [ /* why */ x="1" b ]` becomes `/* why */ a x="1" [ b ]`, since the attribute belongs to `a`.
 - `a /* why */ b` is valid. The comment is between two elements.
-- In `!doctype`, a declaration or a `?target`, the comment goes in front of that. In `!document` it goes
-  after, since nothing can be in front.
+- In `!doctype` or a declaration, the comment goes in front of that. In `<?xml ?>` it goes after, since
+  nothing can be in front.
 
 A comment also counts as inside where a value has to come, after an attribute's `=`, and where a
-declaration or a `!doctype` still needs a name or a string, whatever comes instead. After a `?target` it
-does only if a string follows. Any other comment stays where it is.
+declaration or a `!doctype` still needs a name or a string, whatever comes instead. After an old
+`?target` it does only if a string follows. Any other comment stays where it is.
 
 ## 3. The prolog
 
 | Mistake | Repair |
 |---|---|
-| `!document` that isn't first | Dropped, with its attributes |
+| `<?xml ?>` that isn't first | Dropped, whole |
+| `!document` or `?xml`, as before version 0.5 | Read as `<?xml`. It needs no `?>` |
+| `<?xml` without its `?>` | Added after the last attribute |
+| Anything else between the attributes of `<?xml` and a `?>` on the same line | Dropped |
 | Second `!doctype`, or one after the root | Dropped, with all it holds. It declares nothing |
 | Unknown `!word` | Dropped, with the names, attributes and strings after it on its line, and a block if one follows |
-| Property of `!document` that isn't allowed | Dropped. `version="1.0"` is added if the others need one |
+| Property of `<?xml ?>` that isn't allowed | Dropped. `version="1.0"` is added if the others need one |
 | Identifiers that XML can't hold on a `!doctype` | Dropped |
 | Declaration that is wrong in any way | Dropped, with the names, attributes and strings that are left on its line. The DOCTYPE goes on |
 | Text or a stray character among the declarations | Dropped |
@@ -189,7 +199,8 @@ it, and the message says where it was added:
 - a missing closing quote: the opening one
 - a value without quotes, or none: the attribute's name
 - missing whitespace: what it is missing in front of
-- a comment in the wrong place, or one that never closes: the comment
+- a comment in the wrong place, or a comment or an instruction that never closes: where it opens
+- a missing `?>` of `<?xml`: where it was added
 
 ## Examples
 

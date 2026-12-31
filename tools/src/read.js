@@ -8,7 +8,9 @@ import {
   XML_NS, XMLNS_NS, isSpace, isHigh, isLow, hex, isChar, isNameStart, isNamePart, isNcName,
   commentProblem, instructionProblem, externalIdProblem, documentProblem, DtdSyntax,
 } from './chars.js';
-import { Ahead, commentValue, isComment, lineComment, lineEnd } from './ahead.js';
+import {
+  Ahead, commentValue, isComment, isInstruction, lineComment, lineEnd, ncNameEnd,
+} from './ahead.js';
 
 export const END = -1;
 export const QUOTE = 0x22;
@@ -17,6 +19,13 @@ export const CLOSE = 0x5d;
 const EQUALS = 0x3d;
 const COLON = 0x3a;
 const BACKSLASH = 0x5c;
+const PERCENT = 0x25;
+export const PROPERTIES = ['version', 'encoding', 'standalone'];
+export const MISPLACED_XML = '<?xml goes before everything else, and only once';
+export const OLD_XML = 'the XML declaration is written <?xml version="1.0"?> in XON, not ';
+export const OLD_INSTRUCTION =
+  'an instruction is written <?target data?> in XON, not ?target "data"';
+export const OLD_PARAMETER = 'a reference to a parameter entity is written %name in XON, not &%name';
 const HASH = "a comment is written /* text */ in XON, not with a '#'";
 
 /** A mistake, and how far the reader had come when it found it. */
@@ -275,9 +284,10 @@ export class Reader {
     if (this.nextElement) return this.element();
     const shown = this.text[this.pos];
     if (isComment(this.text, this.pos)) return this.comment();
+    if (isInstruction(this.text, this.pos)) return this.instruction();
     switch (shown) {
       case '#': throw this.error(HASH);
-      case '?': return this.instruction();
+      case '?': throw this.oldInstruction();
       case '!': return this.prolog();
       case '&': return this.entity();
       case '{': case '}':
@@ -326,16 +336,7 @@ export class Reader {
     this.pos += 2;
     const from = this.pos;
     const end = toLineEnd ? lineEnd(this.text, from) : this.text.indexOf('*/', from);
-    while (this.pos < (end < 0 ? this.text.length : end)) {
-      const c = this.text.charCodeAt(this.pos++);
-      if (isHigh(c)) {
-        const low = this.peek();
-        if (low !== END) this.pos++;
-        if (!isLow(low)) throw this.error('half of a surrogate pair');
-      } else if (!isChar(c, false)) {
-        this.badCharacter(c);
-      }
-    }
+    this.checkRaw(end < 0 ? this.text.length : end);
     if (end < 0) throw this.error(`the comment that opened on line ${line + 1} never closes`);
     const raw = this.text.slice(from, end);
     const value = toLineEnd ? lineComment(raw) : commentValue(raw);
@@ -345,28 +346,68 @@ export class Reader {
     return true;
   }
 
-  instruction() {
-    const start = this.pos++;
-    const target = this.ncName('a processing instruction target');
-    this.inside();
-    if (this.peek() !== QUOTE) {
-      throw this.error(`the processing instruction '${target}' needs its data in quotes, even when`
-        + ' that is empty');
+  /** Goes over the text of a comment or an instruction, up to there. */
+  checkRaw(stop) {
+    while (this.pos < stop) {
+      const c = this.text.charCodeAt(this.pos++);
+      if (isHigh(c)) {
+        const low = this.peek();
+        if (low !== END) this.pos++;
+        if (!isLow(low)) throw this.error('half of a surrogate pair');
+      } else if (!isChar(c, false)) {
+        this.badCharacter(c);
+      }
     }
-    const value = this.value();
+  }
+
+  atInstructionEnd() {
+    return this.text.startsWith('?>', this.pos);
+  }
+
+  instruction() {
+    const start = this.pos;
+    const { line } = this.lines.at(start);
+    this.pos += 2;
+    const target = this.ncName('a processing instruction target');
+    if (target === 'xml') {
+      this.documentProperties(start);
+      return true;
+    }
+    const after = this.pos;
+    this.whitespace();
+    if (this.pos === after && !this.atInstructionEnd()) {
+      throw this.error(`expected whitespace or '?>' after '${target}' but found ${this.show()}`);
+    }
+    const from = this.pos;
+    const end = this.text.indexOf('?>', from);
+    this.checkRaw(end < 0 ? this.text.length : end);
+    if (end < 0) throw this.error(`the instruction that opened on line ${line + 1} never closes`);
+    const value = this.text.slice(from, end).replace(/\r\n?/g, '\n');
+    this.pos = end + 2;
     this.reject(instructionProblem(target, value, this.xml11));
     this.add('instruction', start, { target, value });
     return true;
   }
 
+  /** The mistake of writing an instruction as before version 0.5, with only a question mark. */
+  oldInstruction() {
+    return this.error(this.isXml(this.pos + 1) ? OLD_XML + '?xml' : OLD_INSTRUCTION);
+  }
+
+  isXml(offset) {
+    return this.text.slice(offset, ncNameEnd(this.text, offset)) === 'xml';
+  }
+
   entity() {
+    const parameter = this.peek() === PERCENT;
     const start = this.pos++;
     const inDoctype = this.parent.kind === 'doctype';
-    const name = inDoctype ? this.entityName() : this.ncName('an entity name');
+    if (inDoctype && !parameter && this.peek() === PERCENT) throw this.error(OLD_PARAMETER);
+    const name = (parameter ? '%' : '') + this.ncName('an entity name');
     if (inDoctype) {
-      if (!name.startsWith('%')) {
+      if (!parameter) {
         throw this.error(
-          'a reference among the declarations is to a parameter entity, like &%name');
+          'a reference among the declarations is to a parameter entity, like %name');
       }
       this.undeclaredEntitiesAllowed = !this.standalone;
     } else if (this.parent === this.top) {
@@ -392,16 +433,10 @@ export class Reader {
 
   prolog() {
     const start = this.pos++;
-    const keyword = this.ncName("'document' or 'doctype'");
-    if (keyword === 'document') {
-      if (!this.first) {
-        throw this.error('!document goes before everything else, and only once');
-      }
-      this.documentProperties(start);
-      return true;
-    }
+    const keyword = this.ncName("'doctype'");
     if (keyword !== 'doctype') {
-      throw this.error(`expected '!document' or '!doctype' but found '!${keyword}'`);
+      throw this.error(keyword === 'document' ? OLD_XML + '!document'
+        : `expected '!doctype' but found '!${keyword}'`);
     }
     if (this.seenDoctype || this.root) {
       throw this.error(this.root
@@ -411,17 +446,23 @@ export class Reader {
     return true;
   }
 
+  /** Reads what follows <?xml, which is attributes as in an element. */
   documentProperties(start) {
-    const { attributes, values } =
-      this.options('!document', ['version', 'encoding', 'standalone']);
+    if (!this.first || this.parent.kind === 'doctype') throw this.error(MISPLACED_XML);
+    const { attributes, values } = this.options('<?xml', PROPERTIES);
     this.reject(documentProblem(...values));
+    if (this.nextElement || !this.atInstructionEnd()) {
+      throw this.error("expected '?>' after the attributes of <?xml but found "
+        + (this.nextElement ? `'${this.nextElement.name.text}'` : this.show()));
+    }
+    this.pos += 2;
     this.properties(start, attributes, values);
   }
 
-  properties(start, attributes, values) {
+  properties(start, attributes, values, end = this.pos) {
     this.xml11 = values[0] === '1.1';
     this.standalone = values[2] === 'yes';
-    this.add('properties', start, { attributes, values, end: attributes.at(-1)?.end ?? start + 9 });
+    this.add('properties', start, { attributes, values, end });
   }
 
   doctype(start) {
@@ -451,10 +492,11 @@ export class Reader {
         + ` parameter entity references, not '${this.nextElement.name.text}'`);
     }
     if (isComment(this.text, this.pos)) return this.comment();
+    if (isInstruction(this.text, this.pos)) return this.instruction();
     switch (this.text[this.pos]) {
       case '#': throw this.error(HASH);
-      case '?': return this.instruction();
-      case '&': return this.entity();
+      case '?': throw this.oldInstruction();
+      case '%': case '&': return this.entity();
       case '!':
         this.declaration();
         return true;

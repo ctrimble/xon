@@ -46,12 +46,13 @@ test('tells an attribute from an element', async () => {
 });
 
 test('colors comments, instructions, references, escapes and mistakes', async () => {
-  const text = '/* one [\ntwo \" x= *\\/ */ ?go "x" &ext "\\n\\q" { %';
+  const text = '/* one [\ntwo \" x= *\\/ */ <?go x="1" [?> &ext "\\n\\q" { %';
   const found = plainly(await colored(text));
   const of = (t) => found.find(([x]) => x === t)?.[1];
   assert.equal(of('two " x= '), 'comment.block');
   assert.equal(of('*\\/'), 'constant.character.escape');
   assert.equal(of('go'), 'keyword.other.instruction');
+  assert.equal(of(' x="1" ['), 'string.unquoted.instruction');
   assert.equal(of('ext'), 'constant.character.entity');
   assert.equal(of('\\n'), 'constant.character.escape');
   assert.equal(of('\\q'), 'invalid.illegal.escape');
@@ -78,6 +79,15 @@ for (const sample of ['everything', 'pom', 'reading-list', 'reading-list.xsl']) 
     assert.ok(!lines.flat().some((t) => t.scopes.some((s) => s.startsWith('invalid'))));
   });
 }
+
+test('colors the attributes of <?xml, and nothing after its end', async () => {
+  const found = plainly(await colored('<?xml version="1.0"?>a <?xml-x y="1"?>'));
+  assert.deepEqual(found.filter(([, scope]) => !scope.startsWith('punctuation')), [
+    ['xml', 'keyword.other.instruction'], ['version', 'entity.other.attribute-name'],
+    ['1.0', 'string.quoted.double.value'], ['a', 'entity.name.tag'],
+    ['xml-x', 'keyword.other.instruction'], [' y="1"', 'string.unquoted.instruction'],
+  ]);
+});
 
 test('colors // to the end of the line, but not in text', async () => {
   const [first, second] = await colored('a [ "http://x" // why [ "\nb /* // */ c # ]');

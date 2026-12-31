@@ -43,7 +43,7 @@ final class MessyWriter extends SaxSerializer {
 
   /** Writes one token or header, after space that is only there for certain where it has to be. */
   private void token(String token, boolean isValue) throws IOException {
-    boolean name = "[]\"/?!&".indexOf(token.charAt(0)) < 0;
+    boolean name = "[]\"/<!&%".indexOf(token.charAt(0)) < 0;
     boolean needed = name && (value || "[]\"".indexOf(last) < 0) || token.startsWith("\"") && value;
     out.write(lineBreak() + (needed ? someSpace() : space()) + token);
     last = token.charAt(token.length() - 1);
@@ -121,8 +121,8 @@ final class MessyWriter extends SaxSerializer {
 
   @Override
   void writeDeclaration(String version, String encoding, String standalone) throws IOException {
-    node("!document" + attributes(
-        "standalone", standalone, "version", version, "encoding", encoding));
+    node("<?xml" + attributes(
+        "standalone", standalone, "version", version, "encoding", encoding) + space() + "?>");
   }
 
   @Override
@@ -169,12 +169,13 @@ final class MessyWriter extends SaxSerializer {
 
   @Override
   void writeInstruction(String target, String data) throws IOException {
-    node("?" + target + space() + string(data));
+    node("<?" + target + (data.isEmpty() ? space() : someSpace())
+        + (random.nextBoolean() ? data : data.replace("\n", random.nextBoolean() ? "\r" : "\r\n")) + "?>");
   }
 
   @Override
   void writeEntity(String name) throws IOException {
-    node("&" + name);
+    node(name.startsWith("%") ? name : "&" + name);
   }
 
   @Override

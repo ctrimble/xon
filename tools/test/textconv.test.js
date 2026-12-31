@@ -12,7 +12,7 @@ const bytes = (s) => Buffer.from(s, 'utf8');
 test('shows XML as XON, without what only indents it', () => {
   assert.equal(shown(bytes('<a>\n  <b x="1"/>\n</a>')), 'a [\n  b x="1"\n]\n');
   assert.equal(shown(bytes('<a>\n  <b/>\n</a>'), { exact: true }), 'a [ "\\n  "\n  b "\\n"\n]\n');
-  assert.equal(shown(Buffer.from('\ufeff<a>é</a>', 'utf16le')), '!document encoding="UTF-16"\na [ "é" ]\n');
+  assert.equal(shown(Buffer.from('\ufeff<a>é</a>', 'utf16le')), '<?xml encoding="UTF-16"?>\na [ "é" ]\n');
 });
 
 test('keeps blank lines in the XML, as one each', () => {

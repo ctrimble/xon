@@ -29,9 +29,10 @@ list name="Winter reading" [
 It covers the whole [XML Information Set](https://www.w3.org/TR/xml-infoset/): namespaces, comments,
 processing instructions, and a DOCTYPE with its declarations.
 
-Comments are written as in C, with `/* */`. A reader takes `//` too.
+Comments are written as in C, with `/* */`, and a reader takes `//` too. Processing instructions keep
+the look they have in XML, `<?target data?>`.
 
-This is version 0.4, an experiment, and the format can still change.
+This is version 0.5, an experiment, and the format can still change.
 
 ## Principles
 

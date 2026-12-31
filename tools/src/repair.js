@@ -5,7 +5,7 @@
  * makes the small repairs, and calls on this.
  */
 import { isSpace } from './chars.js';
-import { isComment, lineEnd, nameEnd, ncNameEnd, skipSpace, spansLines } from './ahead.js';
+import { isComment, isParameter, lineEnd, nameEnd, ncNameEnd, skipSpace, spansLines } from './ahead.js';
 
 /** How far to read ahead when it isn't clear where a string ends. */
 const READ_AHEAD = 65536;
@@ -33,8 +33,9 @@ function closing(text, open) {
 }
 
 /**
- * The end of the line, less whitespace and the brackets that were meant to come after it, and less a
- * comment at the end of the line if `ahead` is given to find it.
+ * The end of the line, less whitespace and the brackets that were meant to come after it. If `ahead`
+ * is given, also less a comment at the end of the line, or the end of an instruction that opened
+ * before this.
  */
 export function contentEnd(text, from, ahead = null) {
   let end = ahead ? lastComment(text, from, ahead) : lineEnd(text, from);
@@ -45,7 +46,8 @@ export function contentEnd(text, from, ahead = null) {
     else if (!isSpace(last.charCodeAt(0)) && (last !== ']' || opened)) break;
     end--;
   }
-  return end;
+  const line = text.slice(from, end);
+  return ahead && line.endsWith('?>') && !line.includes('<?') ? end - 2 : end;
 }
 
 /**
@@ -98,6 +100,8 @@ export class Quotes {
     this.clean = 0;
     /** Where reading ahead found something wrong, which is still to come. */
     this.mistakeAhead = -1;
+    /** Whether the strings asked about are in the doctype. */
+    this.inDoctype = false;
   }
 
   /**
@@ -163,6 +167,7 @@ export class Quotes {
     const start = i;
     let attributesMayFollow = kind === null || kind === 'attribute';
     let declaration = false; // Its next string is its value, and no text.
+    let prolog = this.inDoctype;
     let afterValue = kind === 'attribute' || kind === 'value';
     const stringEnd = (open) => {
       const quote = text[open] === '"' ? closing(text, open) : -1;
@@ -192,16 +197,28 @@ export class Quotes {
         }
         attributesMayFollow = true;
       } else if (c === '&' || c === '!') {
-        const at = c === '&' && text[i + 1] === '%' ? i + 2 : i + 1;
+        const at = toDoubt && c === '&' && text[i + 1] === '%' ? i + 2 : i + 1;
         const end = ncNameEnd(text, at);
         i = end > at ? end : -1;
         attributesMayFollow = c === '!';
         afterValue = false;
         declaration = c === '!';
+        prolog ||= declaration;
       } else if (c === '%') {
-        const end = ncNameEnd(text, i + 1);
-        i = declaration && end > i + 1 ? end : -1;
+        i = prolog && isParameter(text, i) ? ncNameEnd(text, i + 1) : -1;
         afterValue = false;
+      } else if (attributesMayFollow && text.startsWith('?>', i)) { // The end of <?xml.
+        i += 2;
+        attributesMayFollow = false;
+        afterValue = false;
+      } else if (c === '?') {
+        // What an old instruction is read as. Its string comes next.
+        const end = ncNameEnd(text, i + 1);
+        const xml = text.slice(i + 1, end) === 'xml';
+        i = toDoubt && end > i + 1 ? end : -1;
+        attributesMayFollow = xml;
+        afterValue = false;
+        declaration = !xml;
       } else {
         afterValue = false;
         if (c === '"') {
@@ -218,10 +235,8 @@ export class Quotes {
           const value = skipSpace(text, i + 1);
           if (!toDoubt) i = -1;
           else i = text[value] === '"' ? stringEnd(value) : lineEnd(text, i);
-        } else if (c === '?') {
-          const end = ncNameEnd(text, i + 1);
-          i = end > i + 1 ? stringEnd(skipSpace(text, end)) : -1;
-          afterValue = true;
+        } else if (c === '<') {
+          i = this.ahead.instructionEnd(i);
         } else {
           i = -1;
         }

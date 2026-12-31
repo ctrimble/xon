@@ -14,7 +14,7 @@ a [ li id="x" br "Hello" em [ "Dune" ] ]
 a[b x="1" y c]
 a[b x="1" y = "2" c]
 a[b x="1" /*c*/ "d"]
-a [ /*c*/ ?p "d" ?q "" "t" ]
+a [ /*c*/ <?p d?> <?q?> "t" ]
 a b = "\\u00e9\\/"
 a["\\ud83d\\ude00"]
 !doctype a [ !element a "( b , c )" ] a
@@ -47,7 +47,7 @@ a b="1"c="2"
 a[b x="1"c]
 a[/*c*/"x"]
 a[/*c*/b]
-a[?p"c""x"]
+a[<?p c?>"x"]
 a b="1" b="2"
 a xmlns:p="u" xmlns:q="u" p:x="" q:x=""
 a b=1
@@ -63,8 +63,31 @@ a["\\ud83d"]
 a["\\ude00"]
 a[/*--*/]
 a[/*\\r*/]
+a[<?xml x?>]
 a[?xml "x"]
-a[?p "?>"]
+a[<?XML x?>]
+a[<?xml version="1.0"?>]
+a <?xml version="1.0"?>
+<?xml "version=\"1.0\""?> a
+<?xml/*c*/?> a
+<?xml?> a
+?xml version="1.0" a
+?p "x" a
+a[<?p]
+a[<?p ]
+a[<?p/*c*/?>]
+a[<? p?>]
+a[<?p:q?>]
+a[<?p a\r\nb\rc "d" [ \\ ?>"x"<?q?>b]
+a[<?p  x ?>]
+?xml-stylesheet "x" a
+<?xml version="1.0"?> "x" a
+<?xml versoin="1.0"?> a
+!doctype a[<?xml version="1.0"?>]a
+!document version="1.0" a
+a[!document]
+!doctype a[!document version="1.0"]a
+a[<?p ?>?>]
 a[?p]
 a[&e]
 !doctype a[!entity e "x"]a[&e]
@@ -81,35 +104,41 @@ a !doctype a
 !doctype a[!attribute a b use="#IMPLIED" c]a
 !doctype a[b]a
 !doctype a[!notation n system="s"
-/*c*/!document version="1.0" a
-!document version="2.0" a
-!document standalone="yes" a
-!document encoding="US-ASCII" a
-!document version="1.0" encoding="?" a
-!document version="1.1" a["\u0001"]
-!document version="1.1" a["\\u0000"]
+/*c*/<?xml version="1.0"?> a
+<?xml version="2.0"?> a
+<?xml standalone="yes"?> a
+<?xml encoding="US-ASCII"?> a
+<?xml version="1.0" encoding="?"?> a
+<?xml version="1.1"?> a["\u0001"]
+<?xml version="1.1"?> a["\\u0000"]
 a b c
 a [ b c = "1" d ]
 a [ b\nc\n= "1"\nd\n]
 a[b:c d:e="1" xmlns:b="u" xmlns:d="v"]
 a [ b /*c*/ x="1" ]
-a [ b ?p "d" x="1" ]
+a [ b <?p d?> x="1" ]
 a [ b "t" x="1" ]
-a [ b [ ] "t" c [ "" ] "u" /*c*/ "v" ?p "" "w" ]
-a[b"t"c"u"/*c*/ "v"?p"" "w"]
+a [ b [ ] "t" c [ "" ] "u" /*c*/ "v" <?p?> "w" ]
+a[b"t"c"u"/*c*/ "v"<?p?> "w"]
 a[""b""]
 a[&e b]
 !doctype a system="s" a[&e b&e"t"&e[]]
 !doctype a system="s" a[&e:f]
 !doctype a system="s" a[b&e c]
+!doctype a [ %p ] a [ &x ]
 !doctype a [ &%p ] a [ &x ]
-!doctype a[!entity %p " "!entity %q system="s"&%q]a
-!doctype a[!entity %p " " &%p b]a
+!doctype a [ &%p ] a
+!doctype a [ %p; ] a
+!doctype a [ % p ] a
+a [ %p ]
+!doctype a [ !element a "ANY"%p%q!element b "ANY" %p<?p?>%q ] a
+!doctype a[!entity %p " "!entity %q system="s"%q]a
+!doctype a[!entity %p " " %p b]a
 !doctype a[!element a "EMPTY"!attribute a b use="#IMPLIED"!attribute a c use="#IMPLIED"]a
 !doctype a[!element a "EMPTY"x]a
 !doctype a[!attribute a b default="1" !element c "ANY"]a c="2"
 !doctype a[!attribute a b default="1"]a[a b="2" a]
-!doctype a[!notation n public="p"/*c*/?p"d"]a
+!doctype a[!notation n public="p"/*c*/<?p d?>]a
 !doctype a[!notation n b="p"]a
 !doctype a system="s"[]a
 !doctype a system="s"a
@@ -121,16 +150,16 @@ a[&e b]
 !doctype
 !doctype [ ] a
 !doctype a[ [ ] ]a
-!document a
-!document version="1.0"a
-!document version="1.0" /*c*/ a
-!document version="1.1" encoding="UTF-8" standalone="yes" !doctype a a
-!document [ ] a
-!document version="1.0" !document version="1.0" a
-! document version="1.0" a
+?xml a
+<?xml version="1.0"?>a
+<?xml version="1.0"?> /*c*/ a
+<?xml version="1.1" encoding="UTF-8" standalone="yes"?> !doctype a a
+?xml [ ] a
+<?xml version="1.0"?> <?xml version="1.0"?> a
+? xml version="1.0" a
 ? p "d" a
 a[& e]
-?p "d" a ?q ""
+<?p d?> a <?q?>
 /*c*/a/*d*/
 # a
 #
@@ -181,8 +210,8 @@ a[b x="1"]c
 a["\\"]
 a["\\u00e9\\n\\t\\/\\r"]
 a["\t\u0001"]
-!document version="1.1" a["\\b\\f\\u0085\\u2028"]
-!document version="1.1" a["\u0085\u2028\u007F"]
+<?xml version="1.1"?> a["\\b\\f\\u0085\\u2028"]
+<?xml version="1.1"?> a["\u0085\u2028\u007F"]
  \uFEFFa [ b ]
 \uFEFF\uFEFFa
 \ra\n  x="1"\n  y="2"
@@ -192,14 +221,14 @@ p [ "a" b\n\n c d ]
 p [ "a"\n\n"b" c " "\n\n" " d\n\n" " e ]
 p [ b\n\n""\nc ""\n\n"t"\n\n"" ]
 a [ b "\n\n" c "\n"\n\n d "\n"\n\n" " e\n\n"\n" ]
-\n\n!document version="1.0"\n\n!doctype a [\n\n /*c*/\n\n\n /*d*/\n\n]\n\na
+\n\n<?xml version="1.0"?>\n\n!doctype a [\n\n /*c*/\n\n\n /*d*/\n\n]\n\na
 a x="1"\n  y="2" [ b\n\n "t"\n\n c [ ] ]
 a xml:space="preserve" [ b\n\n c [ d\n\n e ] ]
 !doctype a system="s"\n\na [ b\n\n &e\n\n c ]
-a [ "t"\n      ?p ""\n"u" ]
+a [ "t"\n      <?p?>\n"u" ]
 a [\n\t"t"\n]
 a [ "t" b [ c ] d\n\t"u"\n]
- !doctype a [\n   !element a "ANY"\n   ?p "q"\n ]\n a
+ !doctype a [\n   !element a "ANY"\n   <?p q?>\n ]\n a
 a [ "t" b [ "u"\n\n\tc [ "v" ]\n] ]
 a [\n\rb c ]
 a [\r\tb\r\t  x="1"\r\t  y="2"\r\tc\r]
@@ -224,8 +253,8 @@ a//\n
  //\na
  //x\r//y\r\n//z\na [ b//q\n\n\n//r\n ]
 a[/*\u0001*/]
-!document version="1.1" a[/*\u0001*/]
-!document version="1.1" a[/*\u0085\u2028*/ // \u0085x\u0085\n]
+<?xml version="1.1"?> a[/*\u0001*/]
+<?xml version="1.1"?> a[/*\u0085\u2028*/ // \u0085x\u0085\n]
 a[/*\uD83D*/]
 a[/*\uDE00*/]
 a[/*\uD83D\uDE00*\uD83D\uDE00/*/ //\uD83D\uDE00]
@@ -245,11 +274,11 @@ a [ b x="1"/*c*/ y/*d*/ z ]
 a x/*c*/="1"
 a x=/*c*/"1"
 a[?p/*c*/"d"]
-a[?p "d"/*c*/"e"/*f*/g]
-!document/*c*/version="1.0" a
-!document version="1.0"/*c*/ a
-!document version="1.0"/*c*/standalone="yes" a
-!document/*c*/a
+a[<?p d?>/*c*/"e"/*f*/g]
+<?xml/*c*/version="1.0"?> a
+<?xml version="1.0"?>/*c*/ a
+<?xml version="1.0"/*c*/standalone="yes"?> a
+?xml/*c*/a
 !doctype/*c*/a a
 !doctype a//c\n[]a
 !doctype a//c\na
@@ -259,7 +288,7 @@ a[?p "d"/*c*/"e"/*f*/g]
 !doctype a[!entity e/*c*/system="s"]a
 !doctype a[!entity e system="s"/*c*/!notation n system="s"//d\n]a
 !doctype a[!attribute a b/*c*/type="CDATA"]a
-!doctype a[/*c*/ ?p "d" //e\n\n/*f*/]a
+!doctype a[/*c*/ <?p d?> //e\n\n/*f*/]a
 a[&/*c*/e]
 a[/*c]
 a[/*c /*d*/

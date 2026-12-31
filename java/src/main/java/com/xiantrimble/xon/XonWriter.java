@@ -21,8 +21,8 @@ import org.xml.sax.SAXException;
  * the {@link Style}.
  *
  * <p>An empty element has no brackets, so text after one looks at a glance as if it belonged to it.
- * The writer's own layout therefore starts a line for text that follows an empty element, a comment
- * or a processing instruction, unless that text is a line break that indents the XML.
+ * The writer's own layout therefore starts a line for text that follows an empty element or a comment,
+ * unless that text is a line break that indents the XML.
  *
  * <p>When a document is laid out afresh, all that stays of its old spacing is a blank line between two
  * nodes. The next nodes are laid out as if it weren't there.
@@ -128,8 +128,11 @@ public final class XonWriter extends SaxSerializer {
 
   @Override
   void writeDeclaration(String version, String encoding, String standalone) throws IOException {
-    declaration("!document",
-        options("version", version, "encoding", encoding, "standalone", standalone));
+    beginChild(Child.NODE, Token.OTHER);
+    start("<?xml", options("version", version, "encoding", encoding, "standalone", standalone),
+        false);
+    out.write("?>");
+    last = Token.OTHER;
   }
 
   @Override
@@ -166,13 +169,15 @@ public final class XonWriter extends SaxSerializer {
 
   @Override
   void writeInstruction(String target, String data) throws IOException {
-    leaf("?" + target, quoted(data, false));
+    beginChild(Child.NODE, Token.OTHER);
+    out.write("<?" + target + (data.isEmpty() ? "" : ' ' + data) + "?>");
+    last = Token.OTHER;
   }
 
   @Override
   void writeEntity(String name) throws IOException {
     beginChild(name.startsWith("%") ? Child.NODE : Child.REFERENCE, Token.OTHER);
-    out.write("&" + name);
+    out.write(name.startsWith("%") ? name : "&" + name);
     last = Token.NAME;
   }
 

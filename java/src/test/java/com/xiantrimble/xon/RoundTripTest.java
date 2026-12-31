@@ -121,7 +121,7 @@ class RoundTripTest {
     String xml = "<!DOCTYPE a [<?p data?>]><a/>";
     check(Parser.APACHE, xml);
     assertTrue(Documents.xmlToXon(Parser.APACHE, Documents.text(xml), Layout.MINIFIED)
-        .contains("?p\"data\""));
+        .contains("<?p data?>"));
     assertEquals("!doctype a a",
         Documents.xmlToXon(Parser.JDK, Documents.text(xml), Layout.MINIFIED));
   }
@@ -183,7 +183,7 @@ class RoundTripTest {
   @Test
   void namesThatTheEncodingLacks() throws Exception {
     assertThrows(SAXException.class, () -> Documents.xonToXml(
-        "!document version=\"1.0\" encoding=\"US-ASCII\" \u00e9"));
+        "<?xml version=\"1.0\" encoding=\"US-ASCII\"?> \u00e9"));
   }
 
   /** The JDK's parser stops at this one, though XML allows it. */

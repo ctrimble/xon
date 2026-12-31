@@ -70,8 +70,8 @@ class LayoutTest {
       "a [|b||||c|d||e|]~a [|  b||  c|  d||  e|]",
       "a [|b|c|]~a [|  b|  c|]",
       "||a||~a",
-      "!document version=\"1.0\"|||/*c*/||a|| ||?p \"q\"||"
-          + "~!document version=\"1.0\"||/*c*/||a||?p \"q\"",
+      "<?xml version=\"1.0\"?>|||/*c*/||a|| ||<?p q?>||"
+          + "~<?xml version=\"1.0\"?>||/*c*/||a||<?p q?>",
       "!doctype a [||!element a \"ANY\"||/*c*/|!notation n public=\"p\"|||]|a"
           + "~!doctype a [|  !element a \"ANY\"||  /*c*/|  !notation n public=\"p\"|]|a",
       // Where the node would have stayed on the line
@@ -214,7 +214,7 @@ class LayoutTest {
         </a>
         """;
     String xon = """
-        !document version="1.0"
+        <?xml version="1.0"?>
         a [
           b
 
@@ -322,17 +322,17 @@ class LayoutTest {
         XonReader.guess("a [\n    b\n    c [\n        d\n    ]\n]").best().indent());
   }
 
-  /** Places that count only when no others do. A | is a line break and a > is a tab. */
+  /** Places that count only when no others do. A | is a line break and a ^ is a tab. */
   @ParameterizedTest
   @ValueSource(strings = {
-      "a [|>\"t\"|]",
-      "a [ \"t\" b [ c ] d|>\"u\"|]",
-      "!doctype a [|>!element a \"ANY\"|>?p \"q\"|]|a",
-      "a [ \"t\" b [ \"u\"||>c [ \"v\" ]|] ]",
-      "a [ \"t\"|>?p \"\"|\"u\" ]",
+      "a [|^\"t\"|]",
+      "a [ \"t\" b [ c ] d|^\"u\"|]",
+      "!doctype a [|^!element a \"ANY\"|^<?p q?>|]|a",
+      "a [ \"t\" b [ \"u\"||^c [ \"v\" ]|] ]",
+      "a [ \"t\"|^<?p?>|\"u\" ]",
   })
   void guessesIndentationFromLittle(String row) throws Exception {
-    String xon = row.replace('|', '\n').replace('>', '\t');
+    String xon = row.replace('|', '\n').replace('^', '\t');
     assertEquals("\t", XonReader.guess(xon).best().indent());
     assertEquals("  ", XonReader.guess(xon.replace("\t", "")).best().indent());
     String formatted = format(xon, Layout.INDENTED);
@@ -465,7 +465,7 @@ class LayoutTest {
       "<p>a<b x='1'/>c<i>d</i></p> ~ p [ \"a\" b x=\"1\"|  \"c\"|  i [ \"d\" ]|]|",
       "<p>a<b x='1'/> <i/></p> ~ p [ \"a\" b x=\"1\"|  \" \"|  i|]|",
       "<p>a<b>c</b> d</p> ~ p [ \"a\" b [ \"c\" ] \" d\" ]|",
-      "<p><!--a-->b<?c d?>e</p> ~ p [|  /*a*/|  \"b\"|  ?c \"d\"|  \"e\"|]|",
+      "<p><!--a-->b<?c d?>e</p> ~ p [|  /*a*/|  \"b\"|  <?c d?>|  \"e\"|]|",
       "<p>|  <b/>|  <i/>|</p> ~ p [ \"\\n  \"|  b \"\\n  \"|  i \"\\n\"|]|",
   })
   void textAfterAnEmptyElementStartsALine(String xml, String xon) throws Exception {

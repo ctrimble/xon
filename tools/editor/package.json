@@ -2,7 +2,7 @@
   "name": "xon",
   "displayName": "XON: XML Object Notation",
   "description": "More information per byte, but not terse. Colors, checks, formatting and an outline for .xon files.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "xiantrimble",
   "private": true,
   "license": "Apache-2.0",

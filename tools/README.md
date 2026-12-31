@@ -1,13 +1,13 @@
 # Tools for XON
 
 A linter, a language server, a VS Code extension and git diff support for
-[XON](../java/README.md), version 0.4. They run on Node 20 or later, and need no Java and no packages.
+[XON](../java/README.md), version 0.5. They run on Node 20 or later, and need no Java and no packages.
 `npm install` and then `npm run build` put each one in `dist/`, as a single file that is ready to use.
 
 ## VS Code
 
 ```
-code --install-extension dist/xon-0.4.0.vsix
+code --install-extension dist/xon-0.5.0.vsix
 ```
 
 ![Mistakes in a file, in the editor](editor-window.png)
@@ -30,8 +30,9 @@ node dist/xon-lint.cjs file.xon folder
 It prints `file:line:column: error: message`, and exits with 0 when nothing is wrong, 1 when something
 is, and 2 when it can't read a file or a setting. Warnings alone give 0, unless you add `--strict`.
 
-It reports every mistake in a file and not just the first. For a comment from before version 0.4, like
-`# "why"`, it says what to write now, and the editor's quick fix writes it, for one or for the whole file.
+It reports every mistake in a file and not just the first. For what an earlier version wrote in another
+way, like `?target "data"` or a comment as `# "why"`, it says what to write now, and the editor's quick
+fix writes it, for one or for the whole file.
 A valid file can also get these:
 
 | Rule | Finds | |

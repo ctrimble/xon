@@ -61,6 +61,8 @@ final class BestEffortParser extends XonParser {
   /** Comments found inside the start of an element, which go in front of it. */
   private final List<Item> misplacedComments = new ArrayList<>();
   private String entityBeingDeclared;
+  /** Whether there is an instruction ahead that never closes, so that no later one does either. */
+  private boolean unclosedInstruction;
   /** Entities whose only declaration was dropped, so that using them is no news. */
   private final Set<String> droppedEntities = new HashSet<>();
 
@@ -148,7 +150,14 @@ final class BestEffortParser extends XonParser {
           dropStray();
         }
       }
-      case '?' -> instruction();
+      case '<' -> {
+        if (atInstruction()) {
+          instruction();
+        } else {
+          dropStray();
+        }
+      }
+      case '?' -> oldInstruction();
       case '&' -> entity();
       case '!' -> prolog();
       case '"' -> {
@@ -187,7 +196,12 @@ final class BestEffortParser extends XonParser {
   private boolean isStray(int ahead) throws IOException {
     int c = at(ahead);
     return c != END && !XmlChars.isWhitespace(c) && "\"[]{}#?!&".indexOf(c) < 0
-        && !isComment(ahead);
+        && !isComment(ahead) && !isInstruction(ahead)
+        && !(inDoctype && isParameter(ahead));
+  }
+
+  private boolean isParameter(int ahead) throws IOException {
+    return at(ahead) == '%' && ncNameEnd(ahead + 1) > ahead + 1;
   }
 
   /** Drops characters that start nothing, up to the next that may start something. */
@@ -512,13 +526,13 @@ final class BestEffortParser extends XonParser {
       if (!marks) {
         text = restOfLine();
       } else if (end >= 0) {
-        text = commentText(offset + end - 4);
+        text = textTo(offset + end - 4, true);
         skip(2);
       } else {
         repair(startLine, startColumn, "this comment never closes. Read as "
             + (holdsStructure(0) ? "the rest of the line" : "the rest of the document"));
         text = holdsStructure(0) ? lineComment(raw(lineEnd(0, false)))
-            : lineComment(commentText(offset + lengthToEnd(0)));
+            : lineComment(textTo(offset + lengthToEnd(0), true));
       }
     }
     String legal = text.replace('\r', '\n').replaceAll("-(?=-)", "- ").replaceAll("-\\z", "- ");
@@ -543,8 +557,8 @@ final class BestEffortParser extends XonParser {
     return lineComment(raw(end));
   }
 
-  /** The text of a comment up to a position, with its escapes resolved. */
-  private String commentText(long stop) throws IOException, SAXException {
+  /** The text of a comment or an instruction up to a position, with a comment's escapes resolved. */
+  private String textTo(long stop, boolean escapes) throws IOException, SAXException {
     StringBuilder text = new StringBuilder();
     while (offset < stop) {
       int c = next();
@@ -555,7 +569,7 @@ final class BestEffortParser extends XonParser {
         c = '\n';
       }
       text.append((char) c);
-      if (c == '*') {
+      if (c == '*' && escapes) {
         text.append("\\".repeat(Math.max(0, commentEscape() - 1)));
       }
     }
@@ -595,39 +609,112 @@ final class BestEffortParser extends XonParser {
     Item node = startOf(Item.Kind.INSTRUCTION);
     int startLine = line;
     int startColumn = column;
+    int end = instructionEnd(0);
+    long stop = offset + end - 2;
+    if (!XmlChars.isNameStart(codePointAt(2))) {
+      repair(startLine, startColumn, "'<?' needs a name right after it. Dropped");
+      skip(end < 0 ? 2 : end);
+      return;
+    }
+    skip(2);
+    String target = ncName("a target");
+    if (target.equals("xml")) {
+      if (first && !inDoctype) {
+        documentProperties(true);
+      } else {
+        dropDeclaration(startLine, startColumn, true);
+      }
+      return;
+    }
+    String data;
+    if (end < 0) {
+      boolean toLineEnd = holdsStructure(0);
+      repair(startLine, startColumn, "this instruction never closes. Read as "
+          + (toLineEnd ? "the rest of the line" : "the rest of the document"));
+      data = textTo(offset + (toLineEnd ? lineEnd(0, false) : lengthToEnd(0)), false)
+          .replaceAll("[ \\t\\n]+\\z", "");
+    } else {
+      data = textTo(stop, false);
+      skip(2);
+    }
+    if (!data.isEmpty() && !XmlChars.isWhitespace(data.charAt(0))) {
+      repair(startLine, startColumn,
+          "an instruction needs whitespace between its target '" + target + "' and its data");
+    }
+    deliverInstruction(node, target, data);
+  }
+
+  /** Reads an instruction as it was before version 0.5, or one without its {@code <}. */
+  private void oldInstruction() throws IOException, SAXException {
+    Item node = startOf(Item.Kind.INSTRUCTION);
+    int startLine = line;
+    int startColumn = column;
+    boolean xml = isXml(1);
     next();
     if (!XmlChars.isNameStart(peekCodePoint())) {
       repair(startLine, startColumn, "'?' needs a name right after it. Dropped");
       return;
     }
     String target = ncName("a target");
-    Name name = new Name(target, startLine, startColumn, "", false, line, column);
-    String gap = whitespace();
-    if (at(skipComments(0)) == '"') {
-      gap += inside();
+    if (xml && (!first || inDoctype)) {
+      dropDeclaration(startLine, startColumn, false);
+      return;
+    }
+    repair(startLine, startColumn, xml ? OLD_XML + "?xml" : OLD_INSTRUCTION);
+    if (xml) {
+      documentProperties(false);
+      return;
     }
     String data = "";
-    if (peek() == '"') {
-      data = value();
+    int end = instructionEndOnLine();
+    if (end >= 0) {
+      data = textTo(offset + end, false);
+      skip(2);
     } else {
-      repair(startLine, startColumn, "the processing instruction '" + target
-          + "' needs its data in quotes, even when that is empty");
-      leave(gap);
+      String gap = whitespace();
+      if (at(skipComments(0)) == '"') {
+        gap += inside();
+      }
+      if (peek() == '"') {
+        data = value();
+      } else {
+        leave(gap);
+      }
     }
+    deliverInstruction(node, target, data);
+  }
+
+  /** Where the instruction that opens so many characters ahead ends, or -1 if there is none. */
+  private int instructionEnd(int ahead) throws IOException {
+    if (!isInstruction(ahead) || unclosedInstruction) {
+      return -1;
+    }
+    for (int i = ahead + 2; at(i) != END; i++) {
+      if (isInstructionEnd(i)) {
+        return i + 2;
+      }
+    }
+    unclosedInstruction = true;
+    return -1;
+  }
+
+  private void deliverInstruction(Item node, String target, String data) throws SAXException {
     if (target.equalsIgnoreCase("xml")) {
-      repair(startLine, startColumn, "the processing instruction target '" + target
+      repair(node.startLine(), node.startColumn(), "the processing instruction target '" + target
           + "' is reserved by XML. Dropped");
       return;
     }
-    String legal = withoutReferences(data.replace('\r', '\n').replace("?>", "? >")
-        .replaceAll("\\A[ \\t\\n]+", ""));
-    if (!legal.equals(data)) {
-      repair(startLine, startColumn, "the data of '" + target + "' holds something that XML can't,"
-          + " like \"?>\" or a space at its start");
+    String written = data.replace('\r', '\n').replaceAll("\\A[ \\t\\n]+", "");
+    String legal = withoutReferences(written.replace("?>", "? >"));
+    if (!legal.equals(written)) {
+      repair(node.startLine(), node.startColumn(),
+          "the data of '" + target + "' holds something that XML can't, like \"?>\"");
     }
     placeComments();
-    deliver(new Item(node.kind(), startLine, startColumn, line, column, legal, name, null,
-        node.startsLine(), node.indent()));
+    Name name = new Name(
+        target, node.startLine(), node.startColumn(), "", false, line, column);
+    deliver(new Item(node.kind(), node.startLine(), node.startColumn(), line, column, legal, name,
+        null, node.startsLine(), node.indent()));
   }
 
   /** The node ended before the whitespace that has been read, so that belongs to what follows. */
@@ -659,9 +746,11 @@ final class BestEffortParser extends XonParser {
     Item node = startOf(Item.Kind.ENTITY);
     int startLine = line;
     int startColumn = column;
-    next();
     boolean parameter = peek() == '%';
-    if (parameter) {
+    next();
+    boolean old = !parameter && peek() == '%';
+    if (old) {
+      parameter = true;
       next();
     }
     if (!XmlChars.isNameStart(peekCodePoint())) {
@@ -676,11 +765,14 @@ final class BestEffortParser extends XonParser {
     }
     if (inDoctype) {
       if (parameter) {
+        if (old) {
+          repair(startLine, startColumn, OLD_PARAMETER);
+        }
         undeclaredEntitiesAllowed = !standalone;
         send(node);
       } else {
         repair(startLine, startColumn, "a reference among the declarations is to a parameter"
-            + " entity, like &%name. Dropped");
+            + " entity, like %name. Dropped");
       }
       return;
     }
@@ -712,8 +804,13 @@ final class BestEffortParser extends XonParser {
     int startColumn = column;
     next();
     String keyword = XmlChars.isNameStart(peekCodePoint()) ? ncName("a declaration") : "";
-    if (keyword.equals("document") && first) {
-      documentProperties();
+    if (keyword.equals("document")) {
+      if (first) {
+        repair(startLine, startColumn, OLD_XML + "!document");
+        documentProperties(false);
+      } else {
+        dropDeclaration(startLine, startColumn, false);
+      }
       return;
     }
     if (keyword.equals("doctype") && !seenDoctype && placement.beforeRoot()) {
@@ -721,12 +818,6 @@ final class BestEffortParser extends XonParser {
         doctype();
         return;
       }
-    }
-    if (keyword.equals("document")) {
-      repair(startLine, startColumn,
-          "!document goes before everything else, and only once. Dropped");
-      attributes(whitespace(), line, column);
-      return;
     }
     repair(startLine, startColumn, switch (keyword) {
       case "doctype" -> seenDoctype ? "a second doctype. Dropped"
@@ -739,6 +830,48 @@ final class BestEffortParser extends XonParser {
     if (at(block) == '[') {
       skipBlock();
     }
+  }
+
+  /** Drops a {@code <?xml} that isn't the first thing, with all that belongs to it. */
+  private void dropDeclaration(int startLine, int startColumn, boolean closes)
+      throws IOException, SAXException {
+    repair(startLine, startColumn, MISPLACED_XML + ". Dropped");
+    attributes(whitespace(), line, column);
+    closeDeclaration(closes);
+  }
+
+  /**
+   * Reads the end of {@code <?xml}, and drops what is in front of that on the line.
+   *
+   * @param closes whether it should have one, as it does unless it is written in an old way
+   */
+  private void closeDeclaration(boolean closes) throws IOException, SAXException {
+    int end = nextElement == null && isInstructionEnd(0) ? 0
+        : line == headerEndLine ? instructionEndOnLine() : -1;
+    if (end < 0) {
+      if (closes) {
+        repair(headerEndLine, headerEndColumn, "the '?>' of <?xml is missing. Added");
+      }
+      return;
+    }
+    if (nextElement != null || end > 0) {
+      repair(nextElement == null ? line : nextElement.line(),
+          nextElement == null ? column : nextElement.column(),
+          "<?xml has only attributes. The rest of it is dropped");
+      nextElement = null;
+    }
+    skip(end + 2);
+    spaceSkipped = false;
+  }
+
+  /** Where on this line there is a {@code ?>} that no other instruction has, or -1. */
+  private int instructionEndOnLine() throws IOException {
+    for (int i = 0; at(i) != END && at(i) != '\n' && at(i) != '\r' && !isInstruction(i); i++) {
+      if (isInstructionEnd(i)) {
+        return i;
+      }
+    }
+    return -1;
   }
 
   /** Skips the names on this line, and any attributes and strings after them. */
@@ -758,7 +891,7 @@ final class BestEffortParser extends XonParser {
         } else {
           string(Kind.VALUE);
         }
-      } else if (sameLine && (isStray(i) || c == '&' && inDoctype)) {
+      } else if (sameLine && (isStray(i) || inDoctype && (c == '&' || c == '%'))) {
         whitespace();
         next();
       } else {
@@ -791,6 +924,10 @@ final class BestEffortParser extends XonParser {
       }
       if (atComment()) {
         readComment();
+        continue;
+      }
+      if (instructionEnd(0) > 0) {
+        skip(instructionEnd(0));
         continue;
       }
       next();
@@ -834,9 +971,8 @@ final class BestEffortParser extends XonParser {
     lexical.endDTD();
   }
 
-  @Override
-  void documentProperties() throws IOException, SAXException {
-    Map<String, String> o = options("!document", Set.of("version", "encoding", "standalone"));
+  private void documentProperties(boolean closes) throws IOException, SAXException {
+    Map<String, String> o = options("<?xml", PROPERTIES);
     for (String property : List.of("version", "encoding", "standalone")) {
       String value = o.get(property);
       String problem = XmlChars.documentProblem(
@@ -858,8 +994,9 @@ final class BestEffortParser extends XonParser {
     xml11 = "1.1".equals(o.get("version"));
     standalone = "yes".equals(o.get("standalone"));
     locator.setXMLVersion(xml11 ? "1.1" : "1.0");
+    closeDeclaration(closes);
     if (!o.isEmpty()) {
-      locate(headerEndLine, headerEndColumn);
+      locate();
       content.declaration(o.get("version"), o.get("encoding"), o.get("standalone"));
     }
   }
@@ -912,8 +1049,22 @@ final class BestEffortParser extends XonParser {
             dropStray();
           }
         }
-        case '?' -> instruction();
+        case '<' -> {
+          if (atInstruction()) {
+            instruction();
+          } else {
+            dropStray();
+          }
+        }
+        case '?' -> oldInstruction();
         case '&' -> entity();
+        case '%' -> {
+          if (isParameter(0)) {
+            entity();
+          } else {
+            dropStray();
+          }
+        }
         case '!' -> {
           int startLine = line;
           int startColumn = column;
@@ -1076,7 +1227,8 @@ final class BestEffortParser extends XonParser {
   /**
    * The end of the line, less whitespace and the brackets that were meant to come after it.
    *
-   * @param lessComment whether to leave out a comment at the end of the line too
+   * @param lessComment whether to leave out a comment at the end of the line too, or the end of an
+   *     instruction that opened before this
    */
   private int lineEnd(int from, boolean lessComment) throws IOException {
     int end = from;
@@ -1102,6 +1254,13 @@ final class BestEffortParser extends XonParser {
         break;
       }
       end--;
+    }
+    if (lessComment && end - 2 >= from && isInstructionEnd(end - 2)) {
+      for (int i = from; !isInstruction(i); i++) {
+        if (i == end - 2) {
+          return i;
+        }
+      }
     }
     return end;
   }
@@ -1147,6 +1306,7 @@ final class BestEffortParser extends XonParser {
     int start = i;
     boolean attributesMayFollow = kind == null || kind == Kind.ATTRIBUTE;
     boolean declaration = false; // Its next string is its value, and no text.
+    boolean prolog = inDoctype;
     boolean afterValue = kind == Kind.ATTRIBUTE || kind == Kind.VALUE;
     while (i - start < READ_AHEAD) {
       int from = i;
@@ -1206,22 +1366,35 @@ final class BestEffortParser extends XonParser {
             afterValue = false;
             declaration = false;
           }
-          case '?' -> {
-            int name = ncNameEnd(i + 1);
-            i = name > i + 1 ? stringEnd(skipSpace(name)) : -1;
+          case '<' -> {
+            i = instructionEnd(i);
             attributesMayFollow = false;
-            afterValue = true;
+            afterValue = false;
             declaration = false;
           }
+          case '?' -> {
+            if (attributesMayFollow && isInstructionEnd(i)) { // The end of <?xml.
+              i += 2;
+              attributesMayFollow = false;
+              afterValue = false;
+              break;
+            }
+            boolean xml = isXml(i + 1);
+            i = toDoubt && ncNameEnd(i + 1) > i + 1 ? ncNameEnd(i + 1) : -1;
+            attributesMayFollow = xml;
+            afterValue = false;
+            declaration = !xml; // As it was, its string comes next.
+          }
           case '&', '!' -> {
-            int name = c == '&' && at(i + 1) == '%' ? i + 2 : i + 1;
+            int name = toDoubt && c == '&' && at(i + 1) == '%' ? i + 2 : i + 1;
             i = ncNameEnd(name) > name ? ncNameEnd(name) : -1;
             attributesMayFollow = c == '!';
             afterValue = false;
             declaration = c == '!';
+            prolog |= declaration;
           }
           case '%' -> {
-            i = declaration && ncNameEnd(i + 1) > i + 1 ? ncNameEnd(i + 1) : -1;
+            i = prolog && isParameter(i) ? ncNameEnd(i + 1) : -1;
             afterValue = false;
           }
           default -> i = -1;

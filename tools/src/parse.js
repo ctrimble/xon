@@ -11,7 +11,7 @@
  *   comment      { kind, value }
  *   instruction  { kind, target, value }
  *   reference    { kind, name, value }           with a value where it is read as text instead
- *   properties   { kind, attributes, values }    of !document: version, encoding, standalone
+ *   properties   { kind, attributes, values }    of <?xml: version, encoding, standalone
  *   doctype      { kind, name, attributes, values, children, open, close }
  *   declaration  { kind, keyword, names, attributes, values, value }
  *

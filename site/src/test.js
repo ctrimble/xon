@@ -58,7 +58,7 @@ test('painting changes no character', () => {
   const plain = (html) => html.replace(/<[^>]*>/g, '').replace(/&(lt|gt|quot|amp);/g, (_, name) => ({ lt: '<', gt: '>', quot: '"', amp: '&' })[name]);
   const documents = {
     xml: ['<a b="1">x &amp; y<c/></a>', '<!DOCTYPE a [<!ENTITY b "<c>">]><a>&b;</a>', '<a <b', '</a></b>', '<', '&', '<a b=\'', '<![CDATA[x', ''],
-    xon: ['a b="1" [ "x" c ]', '!doctype a [ !entity b "<c>" ] a [ &b ]', 'a [ ] ] ]', '"', '# x', '/* x', '/* "a [ *\\/ b */ a', 'a // b [ "\r\nc', '//', '/', 'a/b', '?a', '= =', 'a [ "\\', ''],
+    xon: ['a b="1" [ "x" c ]', '!doctype a [ !entity b "<c>" ] a [ &b ]', 'a [ ] ] ]', '"', '# x', '/* x', '/* "a [ *\\/ b */ a', 'a // b [ "\r\nc', '//', '/', 'a/b', '<?a', '<?a [ "b?> c', 'a < b', '% %a', '= =', 'a [ "\\', ''],
   };
   for (const [language, texts] of Object.entries(documents)) {
     for (const text of texts) {
@@ -70,5 +70,6 @@ test('painting changes no character', () => {
     }
   }
   assert.equal(countElements('a [ /* b [ c */ d // e ]\n ]', 'xon'), 2);
+  assert.equal(countElements('<?xml version="1.0"?>a [ <?p b [ c ?> d ]', 'xon'), 2);
   assert.equal(countElements('!doctype a system="a" [ !element a "(b)" !attribute a c type="ID" ] a [ b "t" b ]', 'xon'), 3);
 });

@@ -2,11 +2,11 @@
 
 **More information per byte, but not terse.**
 
-This is version 0.4 of the format. A file's name ends in `.xon`.
+This is version 0.5 of the format. A file's name ends in `.xon`.
 
 XON writes all the information in an XML document without repeating element names. An element is its
-name, its attributes, and then its children in `[ ]`. All text goes in double quotes, and comments
-are written as in C.
+name, its attributes, and then its children in `[ ]`. All text goes in double quotes, comments are
+written as in C, and processing instructions as in XML.
 
 ## Principles
 
@@ -17,7 +17,7 @@ Each one is here for its effect on the people and tools that work with the files
   anything XML can't hold is an error.
 - **Reformat freely.** Indent a file, wrap it or squeeze it onto one line, and it still says the same
   thing. *The rule:* the amount of whitespace never carries meaning. There is whitespace or there isn't,
-  and only what is inside quotes or a comment is data.
+  and only what is inside quotes, a comment or an instruction is data.
 - **A diff shows what changed.** The real edit isn't buried under a reshuffle. *The rule:* attribute
   order is kept. A reader reports it and a writer never sorts.
 - **Open and save without noise.** A tool that only opens and saves a file leaves it alone. *The rule:*
@@ -37,10 +37,10 @@ Each one is here for its effect on the people and tools that work with the files
 | Mixed content | `<p>Hello <b>world</b>!</p>` | `p [ "Hello " b [ "world" ] "!" ]` |
 | Text after an empty element | `<p><br/>Hello</p>` | `p [ br "Hello" ]` |
 | Comment | `<!-- why -->` | `/* why */` |
-| Processing instruction | `<?target data?>` | `?target "data"` |
+| Processing instruction | `<?target data?>` | `<?target data?>` |
 | Entity left unexpanded | `&chapter2;` | `&chapter2` |
 | Escapes | `a &lt; "b" \` | `"a < \"b\" \\"` |
-| XML declaration | `<?xml version="1.0" encoding="UTF-8"?>` | `!document version="1.0" encoding="UTF-8"` |
+| XML declaration | `<?xml version="1.0" encoding="UTF-8"?>` | `<?xml version="1.0" encoding="UTF-8"?>` |
 
 A DOCTYPE holds its declarations the way an element holds children:
 
@@ -54,7 +54,7 @@ A DOCTYPE holds its declarations the way an element holds children:
   !entity chapter2 system="chapter2.xml"
   !entity company "Acme"
   !entity %common system="common.ent"
-  &%common
+  %common
 ]
 ```
 
@@ -102,14 +102,39 @@ front of the element, or inside its brackets.
 **What they can't hold** is what XML's can't: `--`, a `-` at the end, or a control character. A divider
 like `// -----` is therefore an error. `// =====` is fine.
 
+## Instructions
+
+```
+<?xml version="1.0"?>
+<?xml-stylesheet type="text/xsl" href="book.xsl"?>
+book [
+  title [ <?php echo $title; ?> ]
+]
+```
+
+**`<?target data?>`** is written exactly as in XML. The data is everything after the whitespace that
+follows the target, up to the first `?>`. Like a comment, it holds quotes, brackets and line breaks as
+they are. It has no escapes and needs none, because `?>` can't be in there in XML either. With no data
+it is `<?target?>`.
+
+What looks like attributes in `<?xml-stylesheet type="text/xsl" ?>` is one piece of data. XML sees only
+text there, so XON does too.
+
+**`<?xml version="1.0"?>`** is the exception. XML's own grammar gives it attributes, so here they are
+attributes as in an element, in double quotes. It isn't an instruction, and can only be the first thing
+in the file.
+
+**Where they go.** Where a comment can: between nodes, or between the declarations of a DOCTYPE. Their
+ends keep them apart from what is around them, so they need no whitespace.
+
 ## Grammar
 
 `NCName` and `Char` are XML's. Whitespace may go between any two tokens below, except inside a
-`QName`, inside a comment, where it is text, and right after `!`, `?`, `&` and `%`.
+`QName`, inside a comment or an instruction, where it is text, and right after `!`, `<?`, `&` and `%`.
 
 ```
 document    = [ properties ] { misc } [ doctype { misc } ] element { misc }
-properties  = "!document" attributes                     version, encoding, standalone
+properties  = "<?xml" attributes "?>"                    version, encoding, standalone
 
 element     = QName attributes [ "[" { child } "]" ]
 attributes  = { QName "=" string }
@@ -118,7 +143,7 @@ child       = element | string | misc | reference
 misc        = comment | instruction
 comment     = "/*" { Char } "*/"                         up to the first "*/"
             | "//" { Char except line breaks }
-instruction = "?" NCName string
+instruction = "<?" NCName [ whitespace { Char } ] "?>"   up to the first "?>"
 reference   = "&" NCName
 
 doctype     = "!doctype" QName attributes [ "[" { declaration } "]" ]     public, system
@@ -127,7 +152,7 @@ declaration = "!element"   QName string
             | "!entity"    entity string
             | "!entity"    entity attributes                              public, system, notation
             | "!notation"  NCName attributes                              public, system
-            | "&" "%" NCName
+            | "%" NCName
             | misc
 entity      = [ "%" ] NCName
 
@@ -140,21 +165,21 @@ Whitespace has to go in two places:
 
 - **Between two names,** or they would be one: `a b`.
 - **Between a value and a name or a string,** where a value is any string that isn't text: an
-  attribute's, an instruction's data, or a declaration's. So `x="1" y="2"` and `x="1" "text"`, but
-  `"text"em` is fine, and so is `/* why */em`.
+  attribute's or a declaration's. So `x="1" y="2"` and `x="1" "text"`, but `"text"em` is fine, and so
+  are `/* why */em` and `<?page-break?>em`.
 
 Beyond the grammar:
 
 - `a`, `a [ ]` and `a [ "" ]` all mean an empty element. A writer writes `a`.
-- An instruction always has its string, `""` when it has no data. Otherwise text after it could be
-  taken for its data.
+- An instruction's target can't be `xml` in any mix of capitals, as in XML.
 - Strings side by side as children join, so `"a" "b"` is `"ab"`.
-- A string or a comment may hold line breaks as they are. A raw CRLF or CR counts as one `\n`, as in
-  XML.
+- A string, a comment or an instruction may hold line breaks as they are. A raw CRLF or CR counts as
+  one `\n`, as in XML.
 - Namespaces work as in XML: an undeclared prefix is an error, and so is a repeated attribute.
 - Anything XML can't hold is an error, so every valid file converts to XML. Control characters, and
   so `\b` and `\f`, need `version="1.1"`.
-- Curly braces and `#` mean nothing outside quotes and comments, and are an error there.
+- Curly braces and `#` mean nothing outside quotes, comments and instructions, and are an error there.
+  So is a `<` or a `?` that isn't the start or the end of an instruction.
 
 ### XML's spaces are text
 
@@ -163,11 +188,16 @@ there to keep them apart, and never turns into a space in XML.
 
 ### What the encoding means
 
-An XON file is UTF-8. `encoding` in `!document` is a property of the *document*: the encoding its XML
+An XON file is UTF-8. `encoding` in `<?xml ?>` is a property of the *document*: the encoding its XML
 form is written in. Converting to XML uses it, and turns characters that it lacks into references. So
 an ISO-8859-1 file goes to XON and back to the same bytes.
 
-Without `!document` the XML form is UTF-8 with no declaration. `encoding="UTF-16"` can stand without
+A file that starts with `<?xml` can be taken for XML by a program that looks at the content and not at
+the name. If it then trusts an `encoding` other than UTF-8, it shows the wrong characters, and may save
+them. Emacs looks for that declaration in every file. VS Code never does. `file` on a command line calls
+such a file XML.
+
+Without `<?xml ?>` the XML form is UTF-8 with no declaration. `encoding="UTF-16"` can stand without
 a version, for the UTF-16 files that have no declaration.
 
 ## How a writer lays it out
@@ -177,9 +207,11 @@ Otherwise:
 
 - Each child starts a line, unless its element starts with text. Then the children stay on one line.
 - In an element whose attributes have a line each, every child starts a line.
-- Text after an empty element, a comment or an instruction starts a line of its own. Beside
-  `select="@pages"` it would look like another value.
-- A comment is always `/* */`, with its text as it is, line breaks included.
+- Text after an empty element or a comment starts a line of its own. Beside `select="@pages"` it would
+  look like another value. After an instruction it stays on the line, as in
+  `p [ "Hello " <?php echo $name; ?> "!" ]`.
+- A comment is always `/* */`, with its text as it is, line breaks included. So is an instruction, with
+  one space between its target and its data.
 - Whitespace with a line break in it, which is how XML is indented, goes at the end of the line it
   ends.
 - `[` stays on the line of the last attribute.
@@ -191,7 +223,7 @@ Otherwise:
 | Item | Property | How it is written |
 |---|---|---|
 | Document | children, document element | The nodes at the top level |
-| | version | `!document version="1.0"`. No `!document`, no value |
+| | version | `<?xml version="1.0"?>`. No `<?xml ?>`, no value |
 | | character encoding scheme | `encoding="…"`, or UTF-8 |
 | | standalone | `standalone="yes"` or `"no"`, or left out |
 | | notations, unparsed entities | `!notation` and `!entity` in the doctype |
@@ -207,7 +239,7 @@ Otherwise:
 | | specified | Written means specified. Left out, with a `default` declared, means not |
 | | attribute type | `type="…"` in `!attribute` |
 | | references, owner element | Follow |
-| Processing instruction | target, content | `?target "content"` |
+| Processing instruction | target, content | `<?target content?>` |
 | | notation, base URI, parent | Follow |
 | Unexpanded entity reference | name | `&name` |
 | | system and public identifier | `!entity name public="…" system="…"` |
@@ -217,7 +249,7 @@ Otherwise:
 | | parent | Follows |
 | Comment | content | `/*content*/` |
 | Document type declaration | system and public identifier | `!doctype name public="…" system="…"` |
-| | children | `?target "content"` among the declarations |
+| | children | `<?target content?>` among the declarations |
 | Unparsed entity | name, identifiers, notation name | `!entity name system="…" notation="…"` |
 | | notation, declaration base URI | Follow |
 | Notation | name, identifiers | `!notation name public="…" system="…"` |
@@ -235,6 +267,8 @@ tags, and entity boundaries once an entity has been expanded.
 
 ## Earlier versions
 
+- **0.4** wrote an instruction as `?target "data"`, the XML declaration as `!document version="1.0"`,
+  and a reference to a parameter entity as `&%name`.
 - **0.3** wrote a comment as `# " why "`.
 - **0.2** put everything but text in braces: `{ ul { li id="x" { br } "Hello" } }`. It isn't in
   this repository.

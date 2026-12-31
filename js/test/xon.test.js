@@ -55,8 +55,8 @@ test('formatting keeps blank lines between nodes, one at a time', () => {
     ['p [ "a" b\n\n c d ]', 'p [ "a" b\n\n c\n d\n]\n'], // The new line stands for the rest too.
     ['p [ "a"\n\n"b" c ]', 'p [ "ab" c ]\n'], // Strings side by side are one text.
     ['p [ b\n\n""\nc ""\n\n"t" ]', 'p [\n  b\n\n  c\n\n  "t"\n]\n'],
-    ['\n\n!document version="1.0"\n\n!doctype a [\n\n /*c*/\n\n\n /*d*/\n\n]\n\na',
-      '!document version="1.0"\n\n!doctype a [\n /*c*/\n\n /*d*/\n]\n\na\n'],
+    ['\n\n<?xml version="1.0"?>\n\n!doctype a [\n\n /*c*/\n\n\n /*d*/\n\n]\n\na',
+      '<?xml version="1.0"?>\n\n!doctype a [\n /*c*/\n\n /*d*/\n]\n\na\n'],
   ];
   for (const [byHand, formatted] of pairs) {
     assert.equal(format(byHand), formatted);
@@ -66,10 +66,10 @@ test('formatting keeps blank lines between nodes, one at a time', () => {
 });
 
 test('formatting twice changes nothing, however little shows the indentation', () => {
-  // A | is a line break and a > is a tab.
-  for (const row of ['a [|>"t"|]', 'a [ "t" b [ c ] d|>"u"|]', 'a [ "t"|>?p ""|"u" ]',
-    '!doctype a [|>!element a "ANY"|>?p "q"|]|a', 'a [ "t" b [ "u"||>c [ "v" ]|] ]']) {
-    const xon = row.replaceAll('|', '\n').replaceAll('>', '\t');
+  // A | is a line break and a ^ is a tab.
+  for (const row of ['a [|^"t"|]', 'a [ "t" b [ c ] d|^"u"|]', 'a [ "t"|^<?p?>|"u" ]',
+    '!doctype a [|^!element a "ANY"|^<?p q?>|]|a', 'a [ "t" b [ "u"||^c [ "v" ]|] ]']) {
+    const xon = row.replaceAll('|', '\n').replaceAll('^', '\t');
     assert.equal(guessXonStyle(xon).indent, '\t', row);
     assert.equal(guessXonStyle(xon.replaceAll('\t', '')).indent, '  ', row);
     assert.equal(format(format(xon)), format(xon));
@@ -198,13 +198,26 @@ test('comments are written as in C', () => {
 });
 
 test('a comment has no place inside the start of an element', () => {
-  for (const wrong of ['a/*c*/[b]', 'a//c\n//d\n[b]', 'a /*c*/ x="1"', 'a x=/*c*/"1"', 'a[?p/*c*/"d"]',
+  for (const wrong of ['a/*c*/[b]', 'a//c\n//d\n[b]', 'a /*c*/ x="1"', 'a x=/*c*/"1"', '<?xml/*c*/version="1.0"?>a',
     '!doctype a[!element a/*c*/"ANY"]a']) {
     assert.throws(() => copy(wrong), /Move it in front/, wrong);
   }
   assert.throws(() => copy('a[# "c"]'), /written \/\* text \*\//);
   assert.throws(() => copy('a[/* *\\/ ]'), /line 1 never closes/);
   assert.throws(() => copy('a // ---'), /can't contain "--"/);
+});
+
+test("instructions have XML's own ends, and hold anything else as it is", () => {
+  assert.deepEqual(xonEvents('a[<?p  x "y" \\n [ \r\n/*c*/ ?>"t"<?q ?>]').slice(1, 4),
+    ['instruction | p | x "y" \\n [ \n/*c*/ ', 'text t', 'instruction | q | ']);
+  assert.equal(format('p [ "Hello " <?php echo $name; ?> "!" ]'), 'p [ "Hello " <?php echo $name; ?> "!" ]\n');
+  for (const [old, message] of [
+    ['a[?p "x"]', /written <\?target data\?> in XON/],
+    ['?xml version="1.0" a', /written <\?xml version="1.0"\?> in XON, not \?xml/],
+    ['!document version="1.0" a', /written <\?xml version="1.0"\?> in XON, not !document/],
+    ['!doctype a[&%p]a', /written %name in XON/],
+    ['a[<?p x]', /line 1 never closes/],
+  ]) assert.throws(() => copy(old), message);
 });
 
 test('mistakes say where they are', () => {
@@ -226,7 +239,7 @@ test('mistakes say where they are', () => {
   assert.equal(where(() => readXml('<!DOCTYPE a [<!ENTITY e "<b>">]>\n<a>\n &e;</a>', {})),
     "3:5: the entity 'e' ends inside an element that it opens");
   // What only the writer can tell still has a place.
-  assert.equal(where(() => toXml('!document version="1.0" encoding="US-ASCII"\n\u00e9')),
+  assert.equal(where(() => toXml('<?xml version="1.0" encoding="US-ASCII"?>\n\u00e9')),
     "2:2: the encoding US-ASCII can't hold all of <\u00e9");
 });
 
@@ -295,7 +308,7 @@ test('files in other encodings come back as the same bytes', () => {
     let bytes = new Uint8Array(Buffer.from(xml, charset));
     const xon = toXon(bytes);
     if (xml.startsWith('\ufeff')) { // With no version to go by, UTF-16 is written high byte first.
-      assert.match(xon, /^!document encoding="UTF-16"\n/);
+      assert.match(xon, /^<\?xml encoding="UTF-16"\?>\n/);
       bytes = new Uint8Array(Buffer.from(bytes).swap16());
     }
     assert.deepEqual(toXmlFile(xon), bytes, xml);
@@ -361,7 +374,7 @@ test('a DOM gets everything it has room for, and says what it has not', { skip }
   assert.deepEqual(lost, [{ what: 'layout', names: ['spacing between nodes'] }]);
   assert.equal(fromDom(document), toXon(sample));
 
-  const everything = '!document version="1.0"\n!doctype a system="a.dtd" ['
+  const everything = '<?xml version="1.0"?>\n!doctype a system="a.dtd" ['
     + ' !attribute a b type="CDATA" default="1" /*c*/ ]\na [ &gone "x" ]\n';
   assert.deepEqual(toDom(everything, implementation).lost, [
     { what: 'declaration', names: ['version'] },

@@ -26,8 +26,8 @@ const CASES = {
     good: ['a xmlns:p="u" [ p:b xmlns:p="v" [ p:c xmlns:p="u" ] ]', 'a xmlns="u" [ b xmlns="" ]'],
   },
   'text-beside-empty': {
-    bad: ['p [ br "Hello" ]', 'p [ a x="1" "Hello" ]', 'p [ br /* c */ "Hello" ]', 'p [ ?t "c" "Hello" ]'],
-    good: ['p [ br\n"Hello" ]', 'p [ br [ "Hello" ] ]', 'p [ b [ c ] "Hello" ]', 'p[br "Hello"]', 'p [ /* c */ "Hello" ]', 'p [ br "\\n  " ]'],
+    bad: ['p [ br "Hello" ]', 'p [ a x="1" "Hello" ]', 'p [ br /* c */ "Hello" ]'],
+    good: ['p [ br\n"Hello" ]', 'p [ <?t c?> "Hello" ]', 'p [ br [ "Hello" ] ]', 'p [ b [ c ] "Hello" ]', 'p[br "Hello"]', 'p [ /* c */ "Hello" ]', 'p [ br "\\n  " ]'],
   },
   'misleading-indent': {
     bad: ['ul [\n  li\n    em\n]', 'ul [\n  li [\n  em\n  ]\n]', 'ul [\n  li [\n    em\n]\n]', 'ul [\n\tli\n\t\t"x"\n]'],
@@ -71,6 +71,21 @@ test('says how to write a comment from before version 0.4', () => {
   assert.deepEqual(messages('a [ # not "quoted\n]'),
     ["a comment is written /* not \"quoted */ in XON, not with a '#'"]);
   assert.match(messages(`a [ # "${'long '.repeat(30)}" ]`)[0], /written \/\* text \*\/ in XON/);
+});
+
+test('says how to write the XML declaration from before version 0.5', () => {
+  const [{ message, start, end }, ...more] = lint('!document version="1.0"\na\n');
+  assert.equal(message, 'the XML declaration is written <?xml version="1.0"?> in XON, not !document');
+  assert.deepEqual([start, end, more], [0, 23, []]);
+});
+
+test('says how to write an instruction from before version 0.5', () => {
+  const messages = (text) => lint(text).map((f) => f.message);
+  assert.deepEqual(messages('a [ ?php "echo \\"x\\"; " ]'),
+    ['an instruction is written <?php echo "x"; ?> in XON, not ?target "data"']);
+  assert.deepEqual(messages('!doctype a [ &%p ] a'),
+    ['a reference to a parameter entity is written %name in XON, not &%name']);
+  assert.match(messages('a [ <?p x ]')[0], /line 1 never closes/);
 });
 
 test('says what is wrong with a comment in a comment', () => {

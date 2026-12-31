@@ -160,19 +160,13 @@ function* textBesideEmpty(document) {
       const before = parent.children.slice(0, i).findLast((n) => n.kind !== 'comment');
       if (!before || lines.at(before.end).line !== lines.at(node.start).line
         || (node.value.includes('\n') && isBlank(node.value)) || node.value === '') continue;
-      if (before.kind === 'element' && before.open < 0) {
-        const name = before.name.text;
-        yield {
-          start: node.start, end: node.end,
-          message: `this text comes after '${name}' and is not in it. Give it its own line, or put it`
-            + ` in [ ] if it belongs to '${name}'`,
-        };
-      } else if (before.kind === 'instruction') {
-        yield {
-          start: node.start, end: node.end,
-          message: 'this text is not part of the instruction in front of it. Give it its own line',
-        };
-      }
+      if (before.kind !== 'element' || before.open >= 0) continue;
+      const name = before.name.text;
+      yield {
+        start: node.start, end: node.end,
+        message: `this text comes after '${name}' and is not in it. Give it its own line, or put it`
+          + ` in [ ] if it belongs to '${name}'`,
+      };
     }
   }
 }

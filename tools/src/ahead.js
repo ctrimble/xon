@@ -6,6 +6,12 @@ const isBreak = (c) => c === '\n' || c === '\r';
 /** Whether a comment opens here. No name or other node has a slash. */
 export const isComment = (text, i) => text[i] === '/' && (text[i + 1] === '*' || text[i + 1] === '/');
 
+/** Whether an instruction opens here. Nothing else has this character. */
+export const isInstruction = (text, i) => text[i] === '<' && text[i + 1] === '?';
+
+/** Whether there is a reference to a parameter entity here, or the name of one being declared. */
+export const isParameter = (text, i) => text[i] === '%' && ncNameEnd(text, i + 1) > i + 1;
+
 export function skipSpace(text, i) {
   while (isSpace(text.charCodeAt(i))) i++;
   return i;
@@ -39,8 +45,9 @@ export function nameEnd(text, i) {
 }
 
 /** Whether the character here starts nothing at all. */
-export function isStray(text, i) {
-  return i < text.length && !' \t\r\n"[]{}#?!&'.includes(text[i]) && !isComment(text, i);
+export function isStray(text, i, inDoctype = false) {
+  return i < text.length && !' \t\r\n"[]{}#?!&'.includes(text[i]) && !isComment(text, i)
+    && !isInstruction(text, i) && !(inDoctype && isParameter(text, i));
 }
 
 /** What stands after // means the same as between the marks with a space on each side. */
@@ -57,11 +64,23 @@ export const comment = (value) => `/*${value.replace(/\*(\\*)\//g, '*$1\\/')}*/`
 
 export const unescaped = (raw) => raw.replace(/\*\\(\\*)\//g, '*$1/');
 
-/** Looks past comments. It remembers when there is one that never closes, as no later one does. */
+/**
+ * Looks past comments and instructions. It remembers when there is one that never closes, as no
+ * later one does.
+ */
 export class Ahead {
   constructor(text) {
     this.text = text;
     this.unclosed = false;
+    this.unclosedInstruction = false;
+  }
+
+  /** Where the instruction that opens here ends, or -1 if none does or it never closes. */
+  instructionEnd(open) {
+    if (!isInstruction(this.text, open) || this.unclosedInstruction) return -1;
+    const end = this.text.indexOf('?>', open + 2);
+    this.unclosedInstruction = end < 0;
+    return end < 0 ? -1 : end + 2;
   }
 
   /** Where the comment that opens here ends, or -1 if it never closes. */

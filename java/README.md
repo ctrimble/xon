@@ -3,7 +3,7 @@
 **More information per byte, but not terse.**
 
 XON is a JSON-like way to write the information in an XML document, here with a Java reader and
-writer. [GRAMMAR.md](../spec/GRAMMAR.md) describes version 0.4 of the format.
+writer. [GRAMMAR.md](../spec/GRAMMAR.md) describes version 0.5 of the format.
 
 ```
 xsl:for-each select="book" [

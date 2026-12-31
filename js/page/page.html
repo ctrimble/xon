@@ -125,7 +125,7 @@ footer{max-width:1400px;margin:auto;padding:0 max(16px,2.5vw) 32px;color:var(--s
     <section><h2>The eleven kinds of item in the XML Information Set</h2><ul class="items" id="items"></ul></section>
   </div>
 </main>
-<footer>XON is an experiment, at version 0.4. This page runs the same JavaScript module that runs in Node.</footer>
+<footer>XON is an experiment, at version 0.5. This page runs the same JavaScript module that runs in Node.</footer>
 <script type="module">
 /*MODULE*/
 
@@ -197,17 +197,19 @@ footer{max-width:1400px;margin:auto;padding:0 max(16px,2.5vw) 32px;color:var(--s
     ['value', /\s+/y, null],
     ['value', /"(?:[^"\\]|\\[^])*"?/y, 'u', 'out'],
     ['value', /(?=[^\s"])/y, null, 'out'],
-    ['data', /\s+/y, null],
-    ['data', /"(?:[^"\\]|\\[^])*"?/y, 'em', 'out'],
-    ['data', /(?=[^\s"])/y, null, 'out'],
+    ['xml', /\s+/y, null],
+    ['xml', /\?>/y, 'em', 'out'],
+    ['xml', /"(?:[^"\\]|\\[^])*"?/y, 'u'],
+    ['xml', /[^\s"?=]+/y, 'i'],
     ['out', /\s+/y, null],
     ['out', /\/\*[^]*?(?:\*\/|$)|\/\/[^\r\n]*/y, 'em'],
     ['out', /"(?:[^"\\]|\\[^])*"?/y, 's'],
-    ['out', /\?[^\s"[\]=/?!&]*/y, 'em', 'data'],
-    ['out', /&[^\s"[\]=/?!&]*/y, 'i'],
+    ['out', /<\?xml(?=[\s?])/y, 'em', 'xml'],
+    ['out', /<\?[^]*?(?:\?>|$)/y, 'em'],
+    ['out', /[&%][^\s"[\]=/?!&%<]*/y, 'i'],
     ['out', /=/y, null, 'value'],
-    ['out', /[^\s"[\]=/?!&]+(?=\s*=)/y, 'i'],
-    ['out', /[[\]]|!?[^\s"[\]=/?!&]+/y, 'b'],
+    ['out', /[^\s"[\]=/?!&<]+(?=\s*=)/y, 'i'],
+    ['out', /[[\]]|!?[^\s"[\]=/?!&<]+/y, 'b'],
   ];
 
   function paint(side) {
@@ -620,8 +622,8 @@ footer{max-width:1400px;margin:auto;padding:0 max(16px,2.5vw) 32px;color:var(--s
       $('minified').checked = was.minified;
       $('sample').value = SAMPLES.some((s) => s.title === was.sample) ? was.sample : '';
       $('width-label').hidden = was.attributes !== 'width';
-      // A sample kept from before version 0.4 still has comments after a #.
-      const old = was.source === 'xon' && /^\s*# "/m.test(was.text)
+      // A sample kept from before version 0.5 still has comments after a #, or instructions after a ?.
+      const old = was.source === 'xon' && /^\s*(?:# "|\?|!document\b)/m.test(was.text)
         && SAMPLES.find((s) => s.title === was.sample);
       if (old) load(old.side, old.text);
       else load(was.source === 'xon' ? 'xon' : 'xml', was.text);

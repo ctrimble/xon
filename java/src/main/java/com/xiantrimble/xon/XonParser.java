@@ -57,6 +57,16 @@ class XonParser {
 
   static final int END = -1;
 
+  static final String OLD_PARAMETER =
+      "a reference to a parameter entity is written %name in XON, not &%name";
+
+  static final Set<String> PROPERTIES = Set.of("version", "encoding", "standalone");
+  static final String MISPLACED_XML = "<?xml goes before everything else, and only once";
+  static final String OLD_XML =
+      "the XML declaration is written <?xml version=\"1.0\"?> in XON, not ";
+  static final String OLD_INSTRUCTION =
+      "an instruction is written <?target data?> in XON, not ?target \"data\"";
+
   final Reader in;
   char[] buffer = new char[8192];
   int position;
@@ -178,7 +188,7 @@ class XonParser {
   boolean item() throws IOException, SAXException {
     gap();
     int c = peek();
-    if (nextElement != null || c != END && "?!&".indexOf(c) >= 0 || atComment()
+    if (nextElement != null || c == '!' || c == '&' || atComment() || atInstruction()
         || XmlChars.isNameStart(peekCodePoint())) {
       if (evidence != null && !open.isEmpty()) {
         evidence.child(open.element().indent(), space, open.element().startsLine());
@@ -192,6 +202,9 @@ class XonParser {
     }
     if (c == '#') {
       throw error("a comment is written /* text */ in XON, not with a '#'");
+    }
+    if (c == '?') {
+      throw oldInstruction();
     }
     if (c == '=') {
       throw error("expected a node but found '='. Attributes go right after their element's"
@@ -241,7 +254,7 @@ class XonParser {
     }
     switch (c) {
       case '/' -> comment();
-      case '?' -> instruction();
+      case '<' -> instruction();
       case '!' -> prolog();
       case '&' -> entity();
       default -> element();
@@ -274,7 +287,7 @@ class XonParser {
       if (peek() == END) {
         throw error("the comment that opened on line " + startLine + " never closes");
       }
-      commentCharacter(text, !toLineEnd);
+      character(text, !toLineEnd);
     }
     if (toLineEnd) {
       return lineComment(text.toString());
@@ -297,11 +310,13 @@ class XonParser {
     return start == end ? "" : ' ' + text.substring(start, end) + ' ';
   }
 
-  /** Reads one character of a comment, or a whole escape: a star, backslashes and a slash. */
-  private void commentCharacter(StringBuilder text, boolean escapes)
-      throws IOException, SAXException {
+  /**
+   * Reads one character of a comment or an instruction, or a whole escape of a comment: a star,
+   * backslashes and a slash.
+   */
+  private void character(StringBuilder text, boolean escapes) throws IOException, SAXException {
     int c = next();
-    if (c == '\r') { // Only the text between the marks gets this far.
+    if (c == '\r') {
       if (peek() == '\n') {
         next();
       }
@@ -400,27 +415,67 @@ class XonParser {
     return space;
   }
 
+  /** Whether an instruction opens here. Nothing else has this character. */
+  boolean atInstruction() throws IOException {
+    return isInstruction(0);
+  }
+
+  boolean isInstruction(int ahead) throws IOException {
+    return at(ahead) == '<' && at(ahead + 1) == '?';
+  }
+
+  boolean isInstructionEnd(int ahead) throws IOException {
+    return at(ahead) == '?' && at(ahead + 1) == '>';
+  }
+
   void instruction() throws IOException, SAXException {
+    int startLine = line;
+    next();
     next();
     String target = ncName("a processing instruction target");
-    inside();
-    if (peek() != '"') {
-      throw error("the processing instruction '" + target + "' needs its data in quotes, even"
-          + " when that is empty");
+    if (target.equals("xml")) {
+      documentProperties();
+      return;
     }
-    String data = value();
-    reject(XmlChars.instructionProblem(target, data, xml11));
+    if (whitespace().isEmpty() && !isInstructionEnd(0)) {
+      throw error("expected whitespace or '?>' after '" + target + "' but found " + show(peek()));
+    }
+    StringBuilder data = new StringBuilder();
+    while (!isInstructionEnd(0)) {
+      if (peek() == END) {
+        throw error("the instruction that opened on line " + startLine + " never closes");
+      }
+      character(data, false);
+    }
+    next();
+    next();
+    reject(XmlChars.instructionProblem(target, data.toString(), xml11));
     locate();
-    sendInstruction(target, data);
+    sendInstruction(target, data.toString());
+  }
+
+  /** The mistake of writing an instruction as before version 0.5, with only a question mark. */
+  private SAXParseException oldInstruction() throws IOException, SAXException {
+    return error(isXml(1) ? OLD_XML + "?xml" : OLD_INSTRUCTION);
+  }
+
+  /** Whether the name so many characters ahead is {@code xml}. */
+  boolean isXml(int ahead) throws IOException {
+    return ncNameEnd(ahead) == ahead + 3
+        && at(ahead) == 'x' && at(ahead + 1) == 'm' && at(ahead + 2) == 'l';
   }
 
   void entity() throws IOException, SAXException {
+    boolean parameter = peek() == '%';
     next();
-    String name = inDoctype ? entityName() : ncName("an entity name");
+    if (inDoctype && !parameter && peek() == '%') {
+      throw error(OLD_PARAMETER);
+    }
+    String name = (parameter ? "%" : "") + ncName("an entity name");
     locate();
     if (inDoctype) {
-      if (!name.startsWith("%")) {
-        throw error("a reference among the declarations is to a parameter entity, like &%name");
+      if (!parameter) {
+        throw error("a reference among the declarations is to a parameter entity, like %name");
       }
       undeclaredEntitiesAllowed = !standalone;
     } else if (open.isEmpty()) {
@@ -437,13 +492,10 @@ class XonParser {
   void prolog() throws IOException, SAXException {
     doctypeIndent = lineIndent.toString();
     next();
-    String keyword = ncName("'document' or 'doctype'");
-    if (keyword.equals("document")) {
-      documentProperties();
-      return;
-    }
+    String keyword = ncName("'doctype'");
     if (!keyword.equals("doctype")) {
-      throw error("expected '!document' or '!doctype' but found '!" + keyword + "'");
+      throw error(keyword.equals("document")
+          ? OLD_XML + "!document" : "expected '!doctype' but found '!" + keyword + "'");
     }
     if (seenDoctype || seenRoot) {
       throw error(seenRoot ? "the doctype goes before the root element" : "a second doctype");
@@ -464,17 +516,25 @@ class XonParser {
     lexical.endDTD();
   }
 
-  void documentProperties() throws IOException, SAXException {
-    if (!first) {
-      throw error("!document goes before everything else, and only once");
+  /** Reads what follows {@code <?xml}, which is attributes as in an element. */
+  private void documentProperties() throws IOException, SAXException {
+    if (!first || inDoctype) {
+      throw error(MISPLACED_XML);
     }
-    Map<String, String> o = options("!document", Set.of("version", "encoding", "standalone"));
+    Map<String, String> o = options("<?xml", PROPERTIES);
     reject(XmlChars.documentProblem(o.get("version"), o.get("encoding"), o.get("standalone")));
     xml11 = "1.1".equals(o.get("version"));
     standalone = "yes".equals(o.get("standalone"));
     locator.setXMLVersion(xml11 ? "1.1" : "1.0");
+    if (nextElement != null || !isInstructionEnd(0)) {
+      throw error("expected '?>' after the attributes of <?xml but found "
+          + (nextElement == null ? show(peek()) : "'" + nextElement.qName() + "'"));
+    }
+    next();
+    next();
+    spaceSkipped = false;
+    locate();
     if (!o.isEmpty()) {
-      locate(headerEndLine, headerEndColumn);
       content.declaration(o.get("version"), o.get("encoding"), o.get("standalone"));
     }
   }
@@ -497,8 +557,14 @@ class XonParser {
           comment();
         }
         case '#' -> throw error("a comment is written /* text */ in XON, not with a '#'");
-        case '?' -> instruction();
-        case '&' -> entity();
+        case '?' -> throw oldInstruction();
+        case '<' -> {
+          if (!atInstruction()) {
+            throw error("expected a declaration or ']' in the doctype but found '<'");
+          }
+          instruction();
+        }
+        case '%', '&' -> entity();
         case '!' -> declaration();
         case ']' -> {
           next();
