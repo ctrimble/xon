@@ -2285,6 +2285,15 @@ export function decodeXml(bytes) {
   }
 }
 
+/** The text of an XON file. That is always UTF-8. An encoding it names is for its form as XML. */
+export function decodeXon(bytes) {
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new MarkupError("the bytes here are not valid in the document's encoding", 1, 1);
+  }
+}
+
 /** The bytes of an XML file, in the encoding that the document names unless told otherwise. */
 export function encodeXml(xml, encoding = null) {
   encoding ??= /^<\?xml[^>]*? encoding="([^"]*)"/.exec(xml)?.[1] ?? 'UTF-8';

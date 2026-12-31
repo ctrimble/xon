@@ -1,5 +1,5 @@
 import {
-  decodeXml, copy, MarkupError, toXml, toXon,
+  copy, decodeXml, decodeXon, MarkupError, toXml, toXon,
 } from './xon.js';
 import { paint } from './paint.js';
 
@@ -153,6 +153,19 @@ for (const pair of document.querySelectorAll('.pair')) {
   /** The text of an example, from the page itself. */
   const example = (id) => $(id).querySelector('.xml code').textContent + '\n';
 
+  /** Which format a file is in, and its text. Both can begin with <?xml, so it has to read as XON. */
+  const opened = (name, bytes) => {
+    if (/\.xon$/i.test(name)) return ['xon', decodeXon(bytes)];
+    try {
+      const text = decodeXon(bytes);
+      toXml(text);
+      return ['xon', text];
+    } catch {
+      const { text } = decodeXml(bytes);
+      return [/^[\ufeff\s]*</.test(text) ? 'xml' : 'xon', text];
+    }
+  };
+
   for (const side of Object.values(sides)) {
     side.area.addEventListener('scroll', () => follow(side), { passive: true });
     side.area.addEventListener('input', () => {
@@ -198,8 +211,8 @@ for (const pair of document.querySelectorAll('.pair')) {
     event.target.value = '';
     $('sample').value = '';
     try {
-      const text = decodeXml(new Uint8Array(await file.arrayBuffer())).text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
-      load(/^\s*</.test(text) ? 'xml' : 'xon', text);
+      const [name, text] = opened(file.name, new Uint8Array(await file.arrayBuffer()));
+      load(name, text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n'));
     } catch (e) {
       sides[source].mistake.textContent = `${file.name}: ${e.message}`;
     }

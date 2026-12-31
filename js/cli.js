@@ -2,7 +2,7 @@
 /** The command line, with the commands and options of the Java version. */
 import { readFileSync, writeFileSync } from 'node:fs';
 import {
-  copy, decodeXml, format, MarkupError, toXmlFile, toXon,
+  copy, decodeXon, format, MarkupError, toXmlFile, toXon,
 } from './xon.js';
 
 const TITLE = `XON: XML Object Notation
@@ -64,8 +64,7 @@ if (/^(--)?help$/.test(command)) {
 function run(convert) {
   try {
     const bytes = readFileSync(from === '-' ? 0 : from);
-    // XON is always UTF-8.
-    const input = command === 'to-xon' ? bytes : decodeXml(bytes).text;
+    const input = command === 'to-xon' ? bytes : decodeXon(bytes);
     const output = convert(input, options);
     if (to === '-') process.stdout.write(output);
     else writeFileSync(to, output);

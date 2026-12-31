@@ -590,14 +590,27 @@ footer{max-width:1400px;margin:auto;padding:0 max(16px,2.5vw) 32px;color:var(--s
     const sample = SAMPLES.find((s) => s.title === event.target.value);
     if (sample) load(sample.side, sample.text);
   });
+  /** Which format a file is in, and its text. Both can begin with <?xml, so it has to read as XON. */
+  const opened = (name, bytes) => {
+    if (/\.xon$/i.test(name)) return ['xon', decodeXon(bytes)];
+    try {
+      const text = decodeXon(bytes);
+      toXml(text);
+      return ['xon', text];
+    } catch {
+      const { text } = decodeXml(bytes);
+      return [/^[\ufeff\s]*</.test(text) ? 'xml' : 'xon', text];
+    }
+  };
+
   $('open').addEventListener('change', async (event) => {
     const [file] = event.target.files;
     if (!file) return;
     event.target.value = '';
     $('sample').value = '';
     try {
-      const { text } = decodeXml(new Uint8Array(await file.arrayBuffer()));
-      load(/^[\ufeff\s]*</.test(text) ? 'xml' : 'xon', text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n'));
+      const [name, text] = opened(file.name, new Uint8Array(await file.arrayBuffer()));
+      load(name, text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n'));
     } catch (e) {
       showMistake(sides[source], new MarkupError(`${file.name}: ${e.message}`));
     }

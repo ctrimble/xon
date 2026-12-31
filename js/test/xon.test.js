@@ -432,6 +432,11 @@ test('the command line', () => {
   assert.deepEqual(run('a [ b ]', 'to-xml', '--tidy'), [0, '<a>\n  <b/>\n</a>\n', '']);
   assert.deepEqual(run('a [ ', 'copy'), [1, '',
     "input:1:5: the document ends inside 'a', which opened on line 1\n"]);
+  // XON is UTF-8, and the encoding that it names is for its form as XML.
+  const latin = '<?xml version="1.0" encoding="ISO-8859-1"?>\na [ "\u00e9\u4e2d" ]\n';
+  assert.deepEqual(run(latin, 'copy'), [0, latin, '']);
+  assert.deepEqual(run(Buffer.from('a [ "\u00e9" ]', 'latin1'), 'copy'), [1, '',
+    "input:1:1: the bytes here are not valid in the document's encoding\n"]);
   assert.equal(run('', 'sideways')[0], 2);
   for (const command of ['help', 'version']) {
     assert.match(run('', command)[1],
